@@ -553,7 +553,7 @@
                  // completas; ese tramo se muestra como desarrollo vegetativo, sin inventar fechas.
                  etapas: [
                    { clave: "S",   nombre: "Siembra",              gda: 0 },
-                   { clave: "VE",  nombre: "Emergencia",           gda: 109.4,
+                   { clave: "VE",  nombre: "Emergencia",           gda: 109.4, fija: true,
                      despues: "desarrollo vegetativo" },
                    { clave: "V10", nombre: "V10",                  gda: 576.1 },
                    { clave: "VT",  nombre: "Flor masculina",       gda: 665.2 },
@@ -572,14 +572,17 @@
     algodon: { base: 15.5, tope: 35, objetivo: 1800, kc: [0.35, 1.18, 0.60], zr: 1.20, p: 0.65 },
     trigo:   { base: 4.4,  tope: 30, objetivo: 1000, kc: [0.30, 1.15, 0.35], zr: 1.20, p: 0.55 }
   };
-  // DK-4050 (Dekalb, región Pacífico): ciclo intermedio, floración a los 90-96 días y cosecha
+  // DK-4050 (Dekalb, región Pacífico): emergencia a los 5-7 días, floración a los 90-96 y cosecha
   // a los 180-195. Con la tabla del INIFAP la espiga salía tres semanas antes que el jilote;
   // en este híbrido sale cerca de una semana antes, así que se mueve VT a 780 °D (escala 1451).
   CULTIVOS.dk4050 = {
     ...CULTIVOS.maiz,
     inifap: {
       ...CULTIVOS.maiz.inifap,
-      etapas: CULTIVOS.maiz.inifap.etapas.map(e => e.clave === "VT" ? { ...e, gda: 780 } : e)
+      // emergencia a 90 °D: 5-6 días en siembras de principios de noviembre y 7-8 a finales,
+      // como se ve en campo
+      etapas: CULTIVOS.maiz.inifap.etapas.map(e => e.clave === "VT" ? { ...e, gda: 780 }
+                                                : e.clave === "VE" ? { ...e, gda: 90 } : e)
     }
   };
   const cultivoActual = () => CULTIVOS[$("preset").value] || CULTIVOS.dk4050;
@@ -865,9 +868,16 @@
   // ---------- fenología ----------
   // Las etapas publicadas son para 1451 °D a madurez; si se usa otra variedad se
   // escalan en proporción, que es lo mismo que hace el modelo al usar x = GDA/αo.
+  // La emergencia depende de la temperatura y la humedad del suelo, no de lo largo que sea
+  // el ciclo del híbrido: esa etapa ("fija") no se estira con los °D a madurez.
   function etapasEscaladas(cal, gdaMadurez) {
     const k = gdaMadurez / cal.gdaMadurez;
-    return cal.etapas.map(e => ({ ...e, gda: e.gda * k }));
+    const etapas = cal.etapas.map(e => ({ ...e, gda: e.fija ? e.gda : e.gda * k }));
+    // con una madurez muy corta, que una etapa fija no quede después de la siguiente
+    for (let i = etapas.length - 2; i >= 0; i--) {
+      if (etapas[i].gda >= etapas[i + 1].gda) etapas[i].gda = etapas[i + 1].gda * 0.5;
+    }
+    return etapas;
   }
   const etapaEn = (etapas, gda) => {
     let i = 0;

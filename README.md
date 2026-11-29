@@ -55,7 +55,7 @@ En el teléfono: abre la página en Chrome y elige **Agregar a pantalla principa
 
 ### Maíz DK-4050
 
-Es la opción por defecto. Usa los valores de abajo y mueve la espiga (VT) a una semana antes del jilote: con la tabla del INIFAP salía tres semanas antes. La ficha de Dekalb para la región Pacífico da floración a los 94-96 días y cosecha a los 185-195; en campo, floración cerca de los 90 días. *Maíz blanco genérico* conserva la tabla del INIFAP.
+Es la opción por defecto. Usa los valores de abajo y mueve la espiga (VT) a una semana antes del jilote: con la tabla del INIFAP salía tres semanas antes. La emergencia queda en 90 °D (unos 5 días en siembras de principios de noviembre y 7 a finales); en todos los maíces la emergencia ya no se estira con los °D a madurez, porque depende del suelo y no de lo largo del ciclo. La ficha de Dekalb para la región Pacífico da floración a los 94-96 días y cosecha a los 185-195; en campo, floración cerca de los 90 días. *Maíz blanco genérico* conserva la tabla del INIFAP.
 
 ### Valores de fábrica para maíz
 
