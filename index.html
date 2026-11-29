@@ -280,7 +280,8 @@
         <div class="campo">
           <label for="preset">Preajuste</label>
           <select id="preset">
-            <option value="maiz">Maíz blanco — base 10, tope 30</option>
+            <option value="dk4050" selected>Maíz DK-4050 (Dekalb) — base 10, tope 30</option>
+            <option value="maiz">Maíz blanco genérico — base 10, tope 30</option>
             <option value="sorgo">Sorgo — base 10, tope 38</option>
             <option value="frijol">Frijol — base 12, tope 30</option>
             <option value="algodon">Algodón — base 15.5, tope 35</option>
@@ -571,7 +572,17 @@
     algodon: { base: 15.5, tope: 35, objetivo: 1800, kc: [0.35, 1.18, 0.60], zr: 1.20, p: 0.65 },
     trigo:   { base: 4.4,  tope: 30, objetivo: 1000, kc: [0.30, 1.15, 0.35], zr: 1.20, p: 0.55 }
   };
-  const cultivoActual = () => CULTIVOS[$("preset").value] || CULTIVOS.maiz;
+  // DK-4050 (Dekalb, región Pacífico): ciclo intermedio, floración a los 90-96 días y cosecha
+  // a los 180-195. Con la tabla del INIFAP la espiga salía tres semanas antes que el jilote;
+  // en este híbrido sale cerca de una semana antes, así que se mueve VT a 780 °D (escala 1451).
+  CULTIVOS.dk4050 = {
+    ...CULTIVOS.maiz,
+    inifap: {
+      ...CULTIVOS.maiz.inifap,
+      etapas: CULTIVOS.maiz.inifap.etapas.map(e => e.clave === "VT" ? { ...e, gda: 780 } : e)
+    }
+  };
+  const cultivoActual = () => CULTIVOS[$("preset").value] || CULTIVOS.dk4050;
 
   $("preset").addEventListener("change", e => {
     const c = CULTIVOS[e.target.value];
@@ -882,7 +893,63 @@
   // Cuando Dr llega a RAW, toca regar. La ventana recomendada va desde que Dr
   // pasa el 70 % de RAW (ya conviene) hasta el día en que lo alcanza (último sin estrés).
 
+  // Qué tanto baja el rendimiento por cada mm de agua que le falta a la planta en cada
+  // etapa (factor Ky de FAO-33 para maíz): la floración es lo más delicado.
+  const SENSIBILIDAD = { S: 0.4, VE: 0.4, V10: 0.4, VT: 1.5, R1: 1.5, R2: 0.5, R3: 0.5, R4: 0.5, R5: 0.2, R6: 0 };
+
+  // Con riegos de sobra, cada riego se da cuando el suelo llega al punto de riego. Si los
+  // riegos permitidos no alcanzan para todo el ciclo, se buscan las fechas que dejan menos
+  // sed en las etapas que más pesan en el rendimiento.
   function balanceHidrico(dias, p, riego) {
+    const libre = simularBalance(dias, p, riego, null);
+    if (!libre.faltaron || !libre.etapas) return libre;
+
+    const ultimoReal = riego.aplicados.length ? riego.aplicados[riego.aplicados.length - 1].fecha : "";
+    const hechosEnRango = riego.aplicados.filter(a => a.fecha >= dias[0].fecha && a.fecha <= dias[dias.length - 1].fecha).length;
+    const m = riego.n - hechosEnRango;
+    if (m <= 0) return libre;
+
+    // fechas posibles: después del último riego real y antes de madurez, cada 2 días
+    const gdaR6 = libre.etapas[libre.etapas.length - 1].gda;
+    const candidatos = dias.filter((d, i) => i % 2 === 0 && d.fecha > ultimoReal && i > 7 && d.gda < gdaR6).map(d => d.fecha);
+    if (candidatos.length < m) return libre;
+
+    const costo = plan => simularBalance(dias, p, riego, new Set(plan)).perdida;
+    const separados = (plan, k, f) => plan.every((g, j) => j === k || Math.abs(diasEntre(g, f)) >= 7);
+
+    // se parte de dos planes (lo que haría el riego libre y riegos parejos) y se mueve
+    // cada riego, uno a la vez, a la fecha que más reduce la sed, hasta que ya no mejora
+    const iniciales = [
+      libre.eventos.filter(e => !e.hecho).slice(0, m).map(e => e.fecha),
+      Array.from({ length: m }, (_, k) => candidatos[Math.round((k + 1) * (candidatos.length - 1) / (m + 1))])
+    ].filter(pl => pl.length === m);
+
+    let mejor = null, mejorCosto = Infinity;
+    iniciales.forEach(inicial => {
+      let plan = [...inicial].sort(), actual = costo(plan);
+      for (let vuelta = 0; vuelta < 6; vuelta++) {
+        let mejoro = false;
+        for (let k = 0; k < m; k++) {
+          candidatos.forEach(f => {
+            if (!separados(plan, k, f)) return;
+            const prueba = plan.map((g, j) => j === k ? f : g).sort();
+            const c = costo(prueba);
+            if (c < actual - 1e-6) { plan = prueba; actual = c; mejoro = true; }
+          });
+        }
+        if (!mejoro) break;
+      }
+      if (actual < mejorCosto) { mejor = plan; mejorCosto = actual; }
+    });
+
+    if (!mejor || mejorCosto >= libre.perdida - 0.5) return libre;
+    const repartido = simularBalance(dias, p, riego, new Set(mejor));
+    repartido.repartido = true;
+    repartido.comparacion = libre.sed;
+    return repartido;
+  }
+
+  function simularBalance(dias, p, riego, plan) {
     const c = riego.cultivo;
     const zrIni = 0.25;
     // tope de lo que un riego puede meter al suelo con el método y la lámina bruta máxima
@@ -928,6 +995,8 @@
     let pendiente = null;        // ventana abierta, esperando el día de riego
     let ultimoRiego = null;      // para no encimar dos riegos en días seguidos
     let secoSinRiego = false;
+    let perdida = 0;
+    const sed = { total: 0, desarrollo: 0, floracion: 0, llenado: 0, final: 0 };   // días con sed antes de madurez
 
     dias.forEach(d => {
       const avance = Math.min(d.acum / meta, 1);
@@ -957,7 +1026,19 @@
         : Math.min(Math.max(c.p + 0.04 * (5 - etc), 0.15), 0.8);
       const RAW = pAjustada * TAW;
 
-      Dr = Math.min(Math.max(Dr + etc - lluviaUtil, 0), TAW);
+      // con el suelo más seco que el punto de riego la planta cierra estomas y consume
+      // menos (Ks de FAO-56); esa diferencia es la "sed" que castiga al rendimiento
+      const Ks = Dr > RAW ? Math.max(0, (TAW - Dr) / Math.max(TAW - RAW, 1e-6)) : 1;
+      const etapaHoy = etapas && d.gda != null ? etapaEn(etapas, d.gda).actual.clave : null;
+      if (Ks < 0.999 && (d.gda == null || d.gda < gdaR6)) {
+        perdida += (1 - Ks) * etc * (etapaHoy ? SENSIBILIDAD[etapaHoy] ?? 0.4 : 1);
+        sed.total++;
+        if (etapaHoy === "VT" || etapaHoy === "R1") sed.floracion++;
+        else if (etapaHoy === "R2" || etapaHoy === "R3" || etapaHoy === "R4") sed.llenado++;
+        else if (etapaHoy === "R5") sed.final++;
+        else if (etapaHoy) sed.desarrollo++;
+      }
+      Dr = Math.min(Math.max(Dr + Ks * etc - lluviaUtil, 0), TAW);
 
       if (!pendiente && Dr >= RAW * 0.7) pendiente = { desde: d.fecha };
       else if (pendiente && Dr < RAW * 0.7) pendiente = null;   // la raíz creció y volvió a haber holgura
@@ -968,7 +1049,10 @@
 
       const descansado = !ultimoRiego || diasEntre(ultimoRiego, d.fecha) >= 4;
       const antesDeMadurez = d.gda == null || d.gda < gdaR6;
-      if (real || (yaPasoLoReal && descansado && antesDeMadurez && Dr >= RAW && eventos.length < riego.n)) {
+      const tocaRegar = plan
+        ? plan.has(d.fecha) && yaPasoLoReal && antesDeMadurez && eventos.length < riego.n
+        : yaPasoLoReal && descansado && antesDeMadurez && Dr >= RAW && eventos.length < riego.n;
+      if (real || tocaRegar) {
         // un riego sugerido repone lo que le falta al suelo, hasta lo que admite la lámina máxima;
         // un riego anotado aporta lo que realmente se le echó
         const neta = real ? Math.min(real.lamina * riego.eficiencia, TAW)
@@ -984,9 +1068,11 @@
           critico:  etapas && d.gda != null ? enCritico(riego.cultivo.inifap, etapas, d.gda) : false,
           // la ventana se cierra cuando el abatimiento pasa de RAW en un 20 %:
           // a partir de ahí la planta ya trabaja con estrés
-          desde:    real ? d.fecha : [ (pendiente && pendiente.desde) || d.fecha, restarDias(d.fecha, 10) ].sort().pop(),
-          hasta:    real ? d.fecha
+          desde:    real ? d.fecha : plan ? restarDias(d.fecha, 3)
+                         : [ (pendiente && pendiente.desde) || d.fecha, restarDias(d.fecha, 10) ].sort().pop(),
+          hasta:    real ? d.fecha : plan ? sumarDias(d.fecha, 3)
                          : sumarDias(d.fecha, Math.min(10, Math.max(1, Math.round(RAW * 0.2 / Math.max(etc, 1))))),
+          acomodado: !real && !!plan,
           agotado:  Dr,
           raw:      RAW,
           taw:      TAW,
@@ -1018,7 +1104,7 @@
              superficie: riego.superficie, gasto: riego.gasto, eficiencia: riego.eficiencia,
              calibrada: !!cal, gdaTotal: dias[dias.length - 1].gda ?? null, etapas,
              llegaMadurez: dias[dias.length - 1].gda != null && dias[dias.length - 1].gda >= gdaR6,
-             gdaMadurez: riego.gdaMadurez,
+             gdaMadurez: riego.gdaMadurez, perdida, sed,
              hechos: eventos.filter(e => e.hecho).length };
   }
 
@@ -1416,6 +1502,17 @@
     </svg>`;
   }
 
+  // "3 en floración, 12 en llenado de grano y 5 al final"
+  function textoSed(sed) {
+    const partes = [];
+    if (sed.desarrollo) partes.push(`${sed.desarrollo} en desarrollo`);
+    if (sed.floracion)  partes.push(`${sed.floracion} en floración`);
+    if (sed.llenado)    partes.push(`${sed.llenado} en llenado del grano`);
+    if (sed.final)      partes.push(`${sed.final} al final del llenado`);
+    if (!partes.length) return "ninguno en etapas delicadas";
+    return partes.length > 1 ? partes.slice(0, -1).join(", ") + " y " + partes.at(-1) : partes[0];
+  }
+
   // ---------- volumen y tiempo de riego ----------
   function volumenTexto(laminaBruta, agua) {
     if (!(laminaBruta > 0)) return "";
@@ -1440,7 +1537,7 @@
     const diaCorte = [...dias].reverse().find(d => d.fecha <= corte) || dias[0];
 
     const sugeridos = agua.eventos.filter(e => !e.hecho);
-    const ultimoSugerido = agua.llegaMadurez && !agua.faltaron ? sugeridos[sugeridos.length - 1] : null;
+    const ultimoSugerido = agua.llegaMadurez && (!agua.faltaron || agua.repartido) ? sugeridos[sugeridos.length - 1] : null;
 
     const tarjetas = agua.eventos.map(e => {
       const dias_ = diasEntre(hoyISO, e.fecha);
@@ -1464,7 +1561,8 @@
                    + `con la lámina máxima entran ${nf(e.neta, 0)}.`
                  : `Lámina: ${nf(e.neta, 0)} mm netos, ${nf(e.bruta, 0)} mm brutos.`)
              + (e.insuficiente ? " No cabe en un solo riego con la lámina máxima." : "")
-             + (e === ultimoSugerido ? " Con este riego el suelo alcanza a llevar el cultivo hasta madurez." : "");
+             + (e.acomodado ? " Fecha acomodada para que el agua alcance a la floración y al llenado del grano." : "")
+             + (e === ultimoSugerido && !agua.faltaron ? " Con este riego el suelo alcanza a llevar el cultivo hasta madurez." : "");
       }
       const etapaTxt = e.etapa
         ? `<div class="etapa">${e.etapa.clave}${(e.etapa.despues || e.etapa.nombre) !== e.etapa.clave ? " · " + (e.etapa.despues || e.etapa.nombre) : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>` : "";
@@ -1495,7 +1593,14 @@
           : `<div class="riegos">${tarjetas}</div>`}
         ${agua.fueraDeRango.length ? `<p class="nota-metodo"><strong>Nota:</strong> ${agua.fueraDeRango.length} riego(s) anotado(s) quedan fuera del periodo analizado y no se tomaron en cuenta.</p>` : ""}
         ${agua.hechos ? `<p class="nota-metodo">Se tomaron como ciertos los ${agua.hechos} riego(s) que anotaste; de la última fecha en adelante el calendario se recalculó con el agua que quedó en el suelo.</p>` : ""}
-        ${agua.faltaron ? `<p class="nota-metodo"><strong>Ojo:</strong> con ${$("nriegos").value} riegos de hasta ${$("lamina").value} mm el suelo vuelve a quedar seco antes de terminar el ciclo. Hay que contemplar un riego más.</p>` : ""}
+        ${agua.faltaron && agua.sed && agua.etapas ? `<p class="nota-metodo"><strong>Riegos limitados:</strong> con ${$("nriegos").value} riegos de auxilio de hasta ${$("lamina").value} mm
+          el agua no alcanza para tener el suelo húmedo hasta la madurez: el cultivo pasaría unos ${agua.sed.total} días con sed,
+          ${textoSed(agua.sed)}.
+          ${agua.repartido
+            ? `Las fechas se acomodaron para que la sed caiga donde menos baja el rendimiento (regando en cuanto el suelo lo pide serían ${agua.comparacion.total} días: ${textoSed(agua.comparacion)}).`
+            : `Estas fechas ya son las que menos castigan: moverlas dejaría con sed la floración, que es lo más delicado.`}
+          Con un riego más se evitaría.</p>`
+          : agua.faltaron ? `<p class="nota-metodo"><strong>Ojo:</strong> con ${$("nriegos").value} riegos de hasta ${$("lamina").value} mm el suelo vuelve a quedar seco antes de terminar el ciclo. Hay que contemplar un riego más.</p>` : ""}
         ${pendientes.length ? `<p class="nota-metodo"><strong>Por regar:</strong> ${pendientes.length} riego(s), ${nf(brutaPendiente, 0)} mm brutos en total · ${volumenTexto(brutaPendiente, agua)}.</p>` : ""}
         <p class="nota-metodo">
           ${agua.calibrada

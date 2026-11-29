@@ -34,6 +34,7 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 - Volumen en m³ y horas de riego según la superficie y el gasto del canal.
 - Riegos ya aplicados: se anotan con fecha y lámina, el calendario se recalcula desde ahí y cada riego se califica (en buen punto, tarde, adelantado, lámina insuficiente).
 - Avisa cuál es el último riego del ciclo y si los riegos previstos no alcanzan.
+- **Riegos limitados:** si los riegos permitidos (por ejemplo 3 de auxilio, aparte del de presiembra) no alcanzan para todo el ciclo, busca las fechas que dejan menos sed en las etapas que más pesan en el rendimiento (floración sobre todo) y dice cuántos días de sed quedan y en qué etapa.
 
 **Salidas**
 - CSV con el detalle diario, los riegos y los parámetros (abre directo en Excel).
@@ -51,6 +52,10 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 6. Presiona **Calcular acumulado**.
 
 En el teléfono: abre la página en Chrome y elige **Agregar a pantalla principal** para tenerla como app.
+
+### Maíz DK-4050
+
+Es la opción por defecto. Usa los valores de abajo y mueve la espiga (VT) a una semana antes del jilote: con la tabla del INIFAP salía tres semanas antes. La ficha de Dekalb para la región Pacífico da floración a los 94-96 días y cosecha a los 185-195; en campo, floración cerca de los 90 días. *Maíz blanco genérico* conserva la tabla del INIFAP.
 
 ### Valores de fábrica para maíz
 
@@ -105,6 +110,8 @@ Ojeda-Bustamante, Sifuentes y Unland (2006), con `x = GDA / 1451`:
 | Coeficiente de cultivo | `Kc = Kmax · erfc(((x − xKmax)/α₁)²)`, mínimo `Kco` | Kmax 1.25 · xKmax 0.59 · α₁ 0.45 · Kco 0.20 |
 | Profundidad de raíz | `Pr = Pro + (Prmax − Pro)(1 − exp(−GDA²/α₂²))` | Pro 0.07 m · Prmax 1.00 m · α₂ 527 |
 | Factor de abatimiento | `f = α₃ − α₄ · Kc` | α₃ 0.80 gravedad, 0.60 aspersión · α₄ 0.10 |
+
+Cuando el suelo pasa del punto de riego, la planta consume menos (`Ks = (TAW − Dr)/(TAW − RAW)`, FAO-56). Esa falta se pondera con la sensibilidad de cada etapa (Ky de FAO-33 para maíz: desarrollo 0.4, floración 1.5, llenado 0.5, final 0.2) para acomodar riegos limitados.
 
 Con un ciclo de invierno completo el modelo da un consumo cercano a 450 mm, en línea con los 44 cm medidos en el artículo original.
 
