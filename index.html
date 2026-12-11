@@ -280,8 +280,8 @@
         <div class="campo">
           <label for="preset">Preajuste</label>
           <select id="preset">
-            <option value="dk4050" selected>Maíz DK-4050 (Dekalb) — base 10, tope 30</option>
-            <option value="maiz">Maíz blanco genérico — base 10, tope 30</option>
+            <option value="dk4050" selected>Maíz blanco híbrido — Valle del Fuerte (ciclo intermedio)</option>
+            <option value="maiz">Maíz — tabla INIFAP sin ajustar — base 10, tope 30</option>
             <option value="sorgo">Sorgo — base 10, tope 38</option>
             <option value="frijol">Frijol — base 12, tope 30</option>
             <option value="algodon">Algodón — base 15.5, tope 35</option>
@@ -572,9 +572,12 @@
     algodon: { base: 15.5, tope: 35, objetivo: 1800, kc: [0.35, 1.18, 0.60], zr: 1.20, p: 0.65 },
     trigo:   { base: 4.4,  tope: 30, objetivo: 1000, kc: [0.30, 1.15, 0.35], zr: 1.20, p: 0.55 }
   };
-  // DK-4050 (Dekalb, región Pacífico): emergencia a los 5-7 días, floración a los 90-96 y cosecha
-  // a los 180-195. Con la tabla del INIFAP la espiga salía tres semanas antes que el jilote;
-  // en este híbrido sale cerca de una semana antes, así que se mueve VT a 780 °D (escala 1451).
+  // Maíz blanco híbrido de ciclo intermedio del Valle del Fuerte (DK-4050, Asgrow Hipopótamo,
+  // DK-5024...): entre estos híbridos cambia el rendimiento, no el tiempo de siembra a cosecha.
+  // Emergencia a los 5-7 días, floración cerca de los 90 y cosecha a los 180-200. Con la tabla
+  // del INIFAP la espiga salía tres semanas antes que el jilote; en campo sale cerca de una
+  // semana antes, así que se mueve VT a 780 °D (escala 1451). La clave "dk4050" se conserva
+  // para no perder la opción guardada en los teléfonos.
   CULTIVOS.dk4050 = {
     ...CULTIVOS.maiz,
     inifap: {
