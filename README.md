@@ -53,9 +53,9 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 
 En el teléfono: abre la página en Chrome y elige **Agregar a pantalla principal** para tenerla como app.
 
-### Maíz DK-4050
+### Maíz blanco híbrido — Valle del Fuerte
 
-Es la opción por defecto. Usa los valores de abajo y mueve la espiga (VT) a una semana antes del jilote: con la tabla del INIFAP salía tres semanas antes. La emergencia queda en 90 °D (unos 5 días en siembras de principios de noviembre y 7 a finales); en todos los maíces la emergencia ya no se estira con los °D a madurez, porque depende del suelo y no de lo largo del ciclo. La ficha de Dekalb para la región Pacífico da floración a los 94-96 días y cosecha a los 185-195; en campo, floración cerca de los 90 días. *Maíz blanco genérico* conserva la tabla del INIFAP.
+Es la opción por defecto y sirve para cualquier híbrido blanco de ciclo intermedio (DK-4050, Asgrow Hipopótamo, DK-5024 y similares): entre ellos cambia el rendimiento, no el tiempo de siembra a cosecha. Se calibró con la DK-4050 y con lo que se ve en campo. Si la etiqueta de la semilla dice *precoz* o *tardío*, ajusta los °D a madurez (una o dos semanas de diferencia). Usa los valores de abajo y mueve la espiga (VT) a una semana antes del jilote: con la tabla del INIFAP salía tres semanas antes. La emergencia queda en 90 °D (unos 5 días en siembras de principios de noviembre y 7 a finales); en todos los maíces la emergencia ya no se estira con los °D a madurez, porque depende del suelo y no de lo largo del ciclo. La ficha de Dekalb para la región Pacífico da floración a los 94-96 días y cosecha a los 185-195; en campo, floración cerca de los 90 días. *Maíz — tabla INIFAP sin ajustar* conserva la tabla original del INIFAP.
 
 ### Valores de fábrica para maíz
 
