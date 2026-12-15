@@ -36,8 +36,12 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 - Avisa cuál es el último riego del ciclo y si los riegos previstos no alcanzan.
 - **Riegos limitados:** si los riegos permitidos (por ejemplo 3 de auxilio, aparte del de presiembra) no alcanzan para todo el ciclo, busca las fechas que dejan menos sed en las etapas que más pesan en el rendimiento (floración sobre todo) y dice cuántos días de sed quedan y en qué etapa.
 
+**Varias parcelas desde Excel**
+- Se sube un Excel (`.xlsx`, `.xls`, `.ods`) o CSV con una fila por cada parte sembrada, y se calculan todas de una vez. Ver [Varias parcelas](#varias-parcelas-desde-excel) abajo.
+
 **Salidas**
 - CSV con el detalle diario, los riegos y los parámetros (abre directo en Excel).
+- Con varias parcelas, el resumen se descarga en Excel.
 - Impresión o PDF desde el navegador.
 
 ---
@@ -52,6 +56,33 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 6. Presiona **Calcular acumulado**.
 
 En el teléfono: abre la página en Chrome y elige **Agregar a pantalla principal** para tenerla como app.
+
+### Varias parcelas desde Excel
+
+1. Toca **Descargar plantilla** (o usa tu propio Excel con encabezados parecidos).
+2. Llena una fila por cada parte sembrada. Si una parcela se sembró en dos tandas (por ejemplo 6 ha un día y 2 ha unos días después, porque una parte seguía mojada), van dos filas con el mismo nombre de parcela.
+
+   | Columna | Obligatoria | Qué lleva |
+   |---|---|---|
+   | Parcela | sí | Nombre. Si va vacía (celdas combinadas), toma el de la fila de arriba. |
+   | Siembra | sí | Fecha de Excel o texto día/mes/año: `10/11/2026`, `10-nov-2026`, `10 de noviembre de 2026`. |
+   | Latitud y Longitud | sí, en al menos una fila de la parcela | Decimal o grados, minutos y segundos. También sirve una sola columna «Coordenadas» con `25.9091, -109.1211`, como la copia Google Maps. Una longitud sin signo se toma como Oeste. |
+   | Parte | no | Letra o nombre de la tanda; si falta y la parcela tiene varias filas, se ponen A, B, C… |
+   | Hectáreas | no | Para el volumen de agua de cada riego. |
+   | Riego 1, Riego 2… | no | Fechas de los riegos de auxilio ya hechos (el de presiembra no se anota). También se reconocen «1er riego de auxilio», «2do riego»… |
+   | Lámina 1, Lámina 2… | no | mm brutos de cada riego; si falta, la lámina de la página. |
+   | Riegos previstos | no | Si una parcela tiene un número de riegos distinto al de la página. |
+   | Presiembra | no | sí/no; si falta, la casilla de la página. |
+
+   Las columnas que no se reconocen (semilla, notas) se ignoran, y puede haber un título arriba de los encabezados.
+3. Toca **Subir Excel o CSV…**. La página dice cuántas partes y parcelas leyó y qué filas tuvieron problema. La lista se queda guardada en el teléfono hasta que la quites.
+4. Revisa la fecha final, el cultivo y los datos de riego del formulario (valen para todas) y toca **Calcular todas las parcelas**.
+
+El resultado es una tabla con el próximo riego (en rojo si ya tocaba), la fecha desde la que se puede cosechar, la etapa, los GDU, los riegos hechos y la madurez de cada parte. Se puede ordenar por próximo riego o por cosecha. Al tocar un nombre se abre el detalle completo de esa parte, y el resumen se descarga en Excel.
+
+**Pocas consultas de clima.** Las parcelas a menos de 5 km entre sí forman una zona y comparten el clima: Open-Meteo lo da en cuadros de varios kilómetros, así que pedirlo por separado daría prácticamente lo mismo. Las zonas que estén más lejos conservan su propio clima. Todas las zonas van en una sola petición, desde la siembra más temprana hasta la fecha final; cada parte usa los días desde su propia siembra. Los promedios de años anteriores también se piden una sola vez. Así, 15 parcelas en 3 zonas son 5 peticiones en total, no 75.
+
+El lector de Excel ([SheetJS](https://sheetjs.com/), versión 0.18.5 desde jsDelivr, con verificación de integridad) solo se baja al usar esta parte. El archivo se lee en el mismo teléfono y no se sube a ningún servidor.
 
 ### Maíz blanco híbrido — Valle del Fuerte
 
@@ -147,6 +178,7 @@ Todo viene de [Open-Meteo](https://open-meteo.com/), sin API key: temperatura m�
 
 - **Archivo histórico** para el periodo pasado.
 - **Pronóstico** para los últimos 92 días (el histórico va con unos 5 días de retraso) y los próximos 16.
+- Con varias parcelas, todas las coordenadas van en la misma petición (Open-Meteo acepta varias separadas por coma).
 - **Promedio de los 3 años anteriores** (temperatura máxima, mínima y evapotranspiración, día por día del calendario) para todo lo que va más allá del pronóstico, hasta la cosecha. En esos días se supone que no llueve, a propósito, para no retrasar un riego.
 
 Antes, lo que pasaba del último dato se proyectaba con el ritmo de las dos últimas semanas. En una siembra de noviembre ese ritmo es el de días todavía calientes y adelantaba la madurez a febrero o marzo; con los promedios el invierno sí cuenta.

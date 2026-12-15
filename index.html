@@ -144,6 +144,29 @@
   }
   button.calcular:hover{background:var(--milpa)}
   button.calcular[disabled]{opacity:.55;cursor:progress}
+  button.calcular.secundario{background:var(--milpa);margin-top:8px}
+  button.calcular.secundario:hover{background:var(--tinta)}
+
+  /* varias parcelas */
+  #archivo-lotes{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  label.mini.archivo{display:inline-block;margin:0;border-style:solid;border-color:var(--milpa);color:var(--milpa)}
+  #archivo-lotes:focus-visible + label{outline:2px solid var(--milpa);outline-offset:2px}
+  #acciones-lotes[hidden]{display:none}
+  .caja-tabla.alta{max-height:560px}
+  table.resumen td{vertical-align:top}
+  /* el nombre se queda fijo al deslizar la tabla en el teléfono */
+  table.resumen tbody td:first-child{position:sticky;left:0;background:var(--lienzo-2);z-index:1}
+  table.resumen tbody tr:nth-child(even) td:first-child{background:#EEF0E7}
+  table.resumen thead th:first-child{position:sticky;left:0;z-index:2}
+  table.resumen td.izq, table.resumen th.izq{text-align:left}
+  table.resumen .ver{background:none;border:0;padding:0;cursor:pointer;color:var(--milpa);
+    font:600 12.5px 'IBM Plex Mono',monospace;text-decoration:underline;text-underline-offset:2px;text-align:left}
+  table.resumen .sub{display:block;font-size:11px;color:var(--tinta-suave);font-weight:400}
+  table.resumen td.urge{color:var(--surco);font-weight:600}
+  .grupos{font-size:12px;color:var(--tinta-suave);margin:8px 0 0;padding-left:18px;max-width:70ch}
+  .ordenar{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px}
+  .ordenar select{width:auto;padding:5px 7px;font-size:12.5px}
+  .errores-lotes{font-size:12px;color:var(--surco);margin:8px 0 0;padding-left:18px}
 
   .aviso{
     margin-top:12px;padding:10px;border-radius:var(--r);font-size:12.5px;
@@ -232,6 +255,23 @@
 
     <!-- ============ FORMULARIO ============ -->
     <form class="panel forma" id="forma" novalidate autocomplete="off">
+
+      <fieldset id="bloque-lotes">
+        <legend>Varias parcelas desde Excel</legend>
+        <p class="eco" style="margin:0 0 8px">Una fila por cada parte sembrada: nombre de la parcela, coordenadas, fecha de siembra y riegos hechos. La fecha final, el cultivo y los datos de riego de abajo se usan para todas.</p>
+        <div class="fila-mini" style="margin:0 0 8px">
+          <button type="button" class="mini" id="btn-plantilla">Descargar plantilla</button>
+          <input type="file" id="archivo-lotes" accept=".xlsx,.xls,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv">
+          <label class="mini archivo" for="archivo-lotes">Subir Excel o CSV…</label>
+        </div>
+        <span class="eco" id="eco-lotes"></span>
+        <div id="acciones-lotes" hidden>
+          <button type="button" class="calcular secundario" id="btn-lotes">Calcular todas las parcelas</button>
+          <div class="fila-mini">
+            <button type="button" class="mini" id="btn-quitar-lotes">Quitar la lista</button>
+          </div>
+        </div>
+      </fieldset>
 
       <fieldset>
         <legend>Parcela</legend>
@@ -719,23 +759,37 @@
     return j;
   };
 
-  async function traerClima(lat, lon, inicio, fin) {
-    const comun = `latitude=${lat}&longitude=${lon}&daily=${VARS}&timezone=auto`;
-    const dias = new Map();
+  // Varias coordenadas van en una sola petición: Open-Meteo responde una lista en el
+  // mismo orden (con una sola coordenada responde un objeto).
+  const comunDe = puntos =>
+    `latitude=${puntos.map(q => q.lat.toFixed(4)).join(",")}&longitude=${puntos.map(q => q.lon.toFixed(4)).join(",")}` +
+    `&daily=${VARS}&timezone=auto`;
+  const porPunto = (json, n) => {
+    const lista = Array.isArray(json) ? json : [json];
+    return Array.from({ length: n }, (_, k) => lista[k] || null);
+  };
 
-    const absorber = json => {
-      const d = json && json.daily;
+  async function traerClima(lat, lon, inicio, fin) {
+    return (await traerClimaVarios([{ lat, lon }], inicio, fin))[0];
+  }
+
+  async function traerClimaVarios(puntos, inicio, fin) {
+    const comun = comunDe(puntos);
+    const mapas = puntos.map(() => new Map());
+
+    const absorber = json => porPunto(json, puntos.length).forEach((uno, k) => {
+      const d = uno && uno.daily;
       if (!d || !d.time) return;
       d.time.forEach((f, i) => {
         const tx = d.temperature_2m_max[i], tn = d.temperature_2m_min[i];
         if (tx == null || tn == null) return;
-        if (!dias.has(f)) dias.set(f, {
+        if (!mapas[k].has(f)) mapas[k].set(f, {
           fecha: f, tmax: tx, tmin: tn,
           lluvia: d.precipitation_sum?.[i] ?? 0,
           et0:    d.et0_fao_evapotranspiration?.[i] ?? null
         });
       });
-    };
+    });
 
     const hoyISO = iso(new Date());
     const fallas = [];
@@ -758,23 +812,27 @@
     }
     await Promise.all(tareas);
 
-    const lista = [...dias.values()]
+    const listas = mapas.map(m => [...m.values()]
       .filter(d => d.fecha >= inicio && d.fecha <= fin)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+      .sort((a, b) => a.fecha.localeCompare(b.fecha)));
 
-    if (!lista.length && fallas.length) {
+    if (listas.every(l => !l.length) && fallas.length) {
       throw new Error("No se pudo consultar el clima — " + fallas.join(" · "));
     }
-    return { dias: lista, fallas };
+    return listas.map(dias => ({ dias, fallas }));
   }
 
   // Clima promedio de los mismos días del calendario en años anteriores
   // (temperaturas y evapotranspiración). Con él se proyectan los días que todavía
   // no tienen dato real, para llegar hasta la madurez y la cosecha.
   async function traerNormales(lat, lon, desde, hasta, anios = 3) {
-    const comun = `latitude=${lat}&longitude=${lon}&daily=${VARS}&timezone=auto`;
-    const acumulado = new Map();   // "MM-DD" -> sumas y cuentas
-    const limite = restarDias(iso(new Date()), 6);   // el archivo va con unos días de retraso
+    return (await traerNormalesVarios([{ lat, lon }], desde, hasta, anios))[0];
+  }
+
+  async function traerNormalesVarios(puntos, desde, hasta, anios = 3) {
+    const comun = comunDe(puntos);
+    const acumulados = puntos.map(() => new Map());   // "MM-DD" -> sumas y cuentas
+    const limite = restarDias(iso(new Date()), 6);    // el archivo va con unos días de retraso
 
     const consultas = [];
     for (let k = 1; k <= anios; k++) {
@@ -783,9 +841,10 @@
       if (a > b) continue;
       consultas.push(
         pedir(`https://archive-api.open-meteo.com/v1/archive?${comun}&start_date=${a}&end_date=${b}`)
-          .then(j => {
-            const d = j && j.daily;
+          .then(j => porPunto(j, puntos.length).forEach((uno, q) => {
+            const d = uno && uno.daily;
             if (!d || !d.time) return;
+            const acumulado = acumulados[q];
             d.time.forEach((f, i) => {
               const clave = f.slice(5);
               const s = acumulado.get(clave) || { tx: 0, tn: 0, nt: 0, e: 0, ne: 0 };
@@ -795,19 +854,21 @@
               if (e != null) { s.e += e; s.ne++; }
               acumulado.set(clave, s);
             });
-          })
+          }))
           .catch(() => {})
       );
     }
     await Promise.all(consultas);
 
-    const normales = new Map();
-    acumulado.forEach((s, clave) => normales.set(clave, {
-      tmax: s.nt ? s.tx / s.nt : null,
-      tmin: s.nt ? s.tn / s.nt : null,
-      et0:  s.ne ? s.e / s.ne : null
-    }));
-    return normales;
+    return acumulados.map(acumulado => {
+      const normales = new Map();
+      acumulado.forEach((s, clave) => normales.set(clave, {
+        tmax: s.nt ? s.tx / s.nt : null,
+        tmin: s.nt ? s.tn / s.nt : null,
+        et0:  s.ne ? s.e / s.ne : null
+      }));
+      return normales;
+    });
   }
   // el 29 de febrero casi nunca tiene promedio: se usa el 28
   const normalDe = (normales, fecha) => {
@@ -1117,7 +1178,7 @@
              superficie: riego.superficie, gasto: riego.gasto, eficiencia: riego.eficiencia,
              calibrada: !!cal, gdaTotal: dias[dias.length - 1].gda ?? null, etapas,
              llegaMadurez: dias[dias.length - 1].gda != null && dias[dias.length - 1].gda >= gdaR6,
-             gdaMadurez: riego.gdaMadurez, perdida, sed,
+             gdaMadurez: riego.gdaMadurez, perdida, sed, n: riego.n, laminaMax: riego.lamina,
              hechos: eventos.filter(e => e.hecho).length };
   }
 
@@ -1141,6 +1202,111 @@
 
   // ---------- envío ----------
   let ultimos = null;
+
+  // Valores del formulario que se aplican a todas las parcelas
+  function opcionesFormulario() {
+    const cultivo = cultivoActual();
+    const metodo = $("metodo").value.split(",");
+    return {
+      cultivo,
+      planear:    $("planear").checked,
+      usarCal:    $("planear").checked && $("inifap").checked && !!cultivo.inifap,
+      secado:     Math.min(Math.max(parseInt($("secado").value, 10) || 0, 0), 120),
+      gdamad:     gdamadFormulario(),
+      riego: {
+        cultivo,
+        calibracion: $("planear").checked && $("inifap").checked && !!cultivo.inifap,
+        metodo:     metodo[2],
+        aguaSuelo:  parseFloat($("suelo").value),
+        eficiencia: parseFloat(metodo[0]),
+        lamina:     Math.max(parseFloat($("lamina").value) || 100, 10),
+        superficie: parseFloat($("superficie").value) || null,
+        gasto:      parseFloat($("gasto").value) || null,
+        n:          Math.max(parseInt($("nriegos").value, 10) || 4, 1),
+        asiento:    $("asiento").checked,
+        aplicados:  []
+      }
+    };
+  }
+
+  // Ciclo completo de una parcela con su clima real ya bajado. Los promedios de años
+  // anteriores se piden solo si hacen falta (obtenerNormales devuelve un Map o null).
+  // ajusteLocal: { fecha, tipo } para calcular los °D a madurez con una fecha real.
+  async function calcularCiclo(p, op, reales, obtenerNormales, ajusteLocal, paso = () => {}) {
+    const { cultivo, secado } = op;
+    const hoyISO = iso(new Date());
+    const avisos = [];
+    // La serie se alarga sola hasta la cosecha (o el GDU objetivo), aunque la
+    // fecha final sea antes: lo que no tiene clima real se llena con promedios.
+    const horizonte = [p.fin, sumarDias(p.inicio, 330)].sort().pop();
+
+    // Ajuste local: lo que estos datos de clima acumulan hasta la madurez real
+    // es lo que esta parcela "necesita". Corrige de una vez el sesgo de los datos
+    // y la duración del híbrido. Si se da la cosecha, la madurez se toma como
+    // esa fecha menos los días de secado.
+    const calcularAjuste = serie => {
+      if (!ajusteLocal || !ajusteLocal.fecha || !cultivo.inifap) return null;
+      const fechaR6 = ajusteLocal.tipo === "cosecha" ? restarDias(ajusteLocal.fecha, secado) : ajusteLocal.fecha;
+      const d = serie.find(x => x.fecha === fechaR6 && !x.proyectado);
+      if (!d) return { error: true };
+      const gdamad = Math.floor(d.gda * cultivo.inifap.gdaMadurez / cultivo.inifap.etapas.at(-1).gda);
+      return { fecha: ajusteLocal.fecha, fechaR6, tipo: ajusteLocal.tipo, gdamad, objetivo: Math.floor(d.acum),
+               factor: gdamad / cultivo.inifap.gdaMadurez };
+    };
+    const gdamadDe = aj => aj && !aj.error ? aj.gdamad : op.gdamad;
+
+    // fecha en que termina el ciclo dentro de una serie: cosecha en maíz, GDU objetivo en los demás
+    const objetivoDe = aj => aj && !aj.error ? aj.objetivo : p.objetivo;
+    const finDeCiclo = (serie, aj) => {
+      if (cultivo.inifap) {
+        const gdaR6 = etapasEscaladas(cultivo.inifap, gdamadDe(aj)).at(-1).gda;
+        const r6 = serie.find(d => d.gda >= gdaR6);
+        return r6 ? sumarDias(r6.fecha, secado) : null;
+      }
+      const obj = objetivoDe(aj);
+      if (obj > 0) { const o = serie.find(d => d.acum >= obj); return o ? o.fecha : null; }
+      return p.fin;
+    };
+
+    let serie = armarSerie(reales, new Map(), p.inicio, horizonte, p, cultivo);
+    let ajuste = calcularAjuste(serie);
+    let finCiclo = finDeCiclo(serie, ajuste);
+    const hasta = finCiclo && finCiclo > p.fin ? finCiclo : p.fin;
+    const completa = finCiclo && serie.length >= diasEntre(p.inicio, hasta) + 1
+                     && serie.every(d => d.fecha > hasta || !d.et0Estimada);
+
+    if (!completa) {
+      paso("Bajando el clima de años anteriores…");
+      const normales = await obtenerNormales(horizonte);
+      if (normales && normales.size) {
+        serie = armarSerie(reales, normales, p.inicio, horizonte, p, cultivo);
+        ajuste = calcularAjuste(serie);
+        finCiclo = finDeCiclo(serie, ajuste);
+      } else {
+        avisos.push("No se pudo bajar el clima de años anteriores: lo que pasa de los datos reales se estima con el ritmo de las últimas dos semanas, que en invierno adelanta las fechas.");
+      }
+    }
+    if (!serie.length) throw new Error("No llegaron datos para ese rango. Revisa las coordenadas y las fechas.");
+
+    if (ajuste && ajuste.error) {
+      avisos.push("La fecha real del ajuste local queda fuera de los datos de clima reales: pon la siembra de ese ciclo y una fecha final posterior a la cosecha.");
+      ajuste = null;
+    }
+    if (ajuste) p.objetivo = ajuste.objetivo;
+
+    // se muestra hasta la fecha final o hasta la cosecha, lo que sea después
+    const corteSerie = finCiclo && finCiclo > p.fin ? finCiclo : p.fin;
+    const dias = serie.filter(d => d.fecha <= corteSerie);
+    // "hoy" del análisis: la fecha final si es pasada (para probar años anteriores)
+    const corte = [p.inicio, [p.fin, hoyISO].sort()[0]].sort().pop();
+
+    let agua = null;
+    if (op.planear) {
+      paso("Calculando riegos…");
+      agua = balanceHidrico(dias, p, { ...op.riego, gdaMadurez: gdamadDe(ajuste) });
+    }
+    return { p, dias, agua, ajuste, corte, avisos, secado };
+  }
 
   $("forma").addEventListener("submit", async e => {
     e.preventDefault();
@@ -1168,105 +1334,22 @@
     btn.disabled = true; btn.textContent = "Consultando el clima…";
 
     try {
-      const cultivo = cultivoActual();
-      const usarCal = $("planear").checked && $("inifap").checked && !!cultivo.inifap;
-      const hoyISO = iso(new Date());
-      const avisos = [];
-      // La serie se alarga sola hasta la cosecha (o el GDU objetivo), aunque la
-      // fecha final sea antes: lo que no tiene clima real se llena con promedios.
-      const horizonte = [p.fin, sumarDias(p.inicio, 330)].sort().pop();
-
+      const op = opcionesFormulario();
+      op.riego.aplicados = leerAplicados();
       const { dias: reales, fallas } = await traerClima(p.lat, p.lon, p.inicio, p.fin);
+      const r = await calcularCiclo(p, op, reales,
+        horizonte => traerNormales(p.lat, p.lon, p.inicio, horizonte),
+        { fecha: $("madreal").value, tipo: $("madtipo").value },
+        txt => { btn.textContent = txt; });
 
-      // Ajuste local: lo que estos datos de clima acumulan hasta la madurez real
-      // es lo que esta parcela "necesita". Corrige de una vez el sesgo de los datos
-      // y la duración del híbrido. Si se da la cosecha, la madurez se toma como
-      // esa fecha menos los días de secado.
-      const secado = Math.min(Math.max(parseInt($("secado").value, 10) || 0, 0), 120);
-      const madreal = cultivo.inifap ? $("madreal").value : "";
-      const tipoAjuste = $("madtipo").value;
-      const calcularAjuste = serie => {
-        if (!madreal) return null;
-        const fechaR6 = tipoAjuste === "cosecha" ? restarDias(madreal, secado) : madreal;
-        const d = serie.find(x => x.fecha === fechaR6 && !x.proyectado);
-        if (!d) return { error: true };
-        const gdamad = Math.floor(d.gda * cultivo.inifap.gdaMadurez / cultivo.inifap.etapas.at(-1).gda);
-        return { fecha: madreal, fechaR6, tipo: tipoAjuste, gdamad, objetivo: Math.floor(d.acum),
-                 factor: gdamad / cultivo.inifap.gdaMadurez };
-      };
-      const gdamadDe = aj => aj && !aj.error ? aj.gdamad : Math.max(parseFloat($("gdamad").value) || cultivoActual().madurez || 1451, 200);
-
-      // fecha en que termina el ciclo dentro de una serie: cosecha en maíz, GDU objetivo en los demás
-      const objetivoDe = aj => aj && !aj.error ? aj.objetivo : p.objetivo;
-      const finDeCiclo = (serie, aj) => {
-        if (cultivo.inifap) {
-          const gdaR6 = etapasEscaladas(cultivo.inifap, gdamadDe(aj)).at(-1).gda;
-          const r6 = serie.find(d => d.gda >= gdaR6);
-          return r6 ? sumarDias(r6.fecha, secado) : null;
-        }
-        const obj = objetivoDe(aj);
-        if (obj > 0) { const o = serie.find(d => d.acum >= obj); return o ? o.fecha : null; }
-        return p.fin;
-      };
-
-      let serie = armarSerie(reales, new Map(), p.inicio, horizonte, p, cultivo);
-      let ajuste = calcularAjuste(serie);
-      let finCiclo = finDeCiclo(serie, ajuste);
-      const hasta = finCiclo && finCiclo > p.fin ? finCiclo : p.fin;
-      const completa = finCiclo && serie.length >= diasEntre(p.inicio, hasta) + 1
-                       && serie.every(d => d.fecha > hasta || !d.et0Estimada);
-
-      if (!completa) {
-        btn.textContent = "Bajando el clima de años anteriores…";
-        const normales = await traerNormales(p.lat, p.lon, p.inicio, horizonte);
-        if (normales.size) {
-          serie = armarSerie(reales, normales, p.inicio, horizonte, p, cultivo);
-          ajuste = calcularAjuste(serie);
-          finCiclo = finDeCiclo(serie, ajuste);
-        } else {
-          avisos.push("No se pudo bajar el clima de años anteriores: lo que pasa de los datos reales se estima con el ritmo de las últimas dos semanas, que en invierno adelanta las fechas.");
-        }
+      if (r.ajuste) {
+        $("gdamad").value = r.ajuste.gdamad;
+        $("objetivo").value = r.ajuste.objetivo;
       }
-      if (!serie.length) throw new Error("No llegaron datos para ese rango. Revisa las coordenadas y las fechas.");
-
-      if (ajuste && ajuste.error) {
-        avisos.push("La fecha real del ajuste local queda fuera de los datos de clima reales: pon la siembra de ese ciclo y una fecha final posterior a la cosecha.");
-        ajuste = null;
-      }
-      if (ajuste) {
-        $("gdamad").value = ajuste.gdamad;
-        $("objetivo").value = ajuste.objetivo;
-        p.objetivo = ajuste.objetivo;
-      }
-
-      // se muestra hasta la fecha final o hasta la cosecha, lo que sea después
-      const corteSerie = finCiclo && finCiclo > p.fin ? finCiclo : p.fin;
-      const dias = serie.filter(d => d.fecha <= corteSerie);
-      // "hoy" del análisis: la fecha final si es pasada (para probar años anteriores)
-      const corte = [p.inicio, [p.fin, hoyISO].sort()[0]].sort().pop();
-
-      let agua = null;
-      if ($("planear").checked) {
-        btn.textContent = "Calculando riegos…";
-        agua = balanceHidrico(dias, p, {
-          cultivo:    cultivo,
-          calibracion: usarCal,
-          metodo:     $("metodo").value.split(",")[2],
-          gdaMadurez: gdamadDe(ajuste),
-          aguaSuelo:  parseFloat($("suelo").value),
-          eficiencia: parseFloat($("metodo").value.split(",")[0]),
-          lamina:     Math.max(parseFloat($("lamina").value) || 100, 10),
-          superficie: parseFloat($("superficie").value) || null,
-          gasto:      parseFloat($("gasto").value) || null,
-          n:          Math.max(parseInt($("nriegos").value, 10) || 4, 1),
-          asiento:    $("asiento").checked,
-          aplicados:  leerAplicados()
-        });
-      }
-
-      ultimos = { p, dias, agua, corte };
-      pintar(p, dias, agua, ajuste, corte, secado);
+      ultimos = r;
+      pintar(p, r.dias, r.agua, r.ajuste, r.corte, r.secado);
       guardarDatos();
+      const avisos = [...r.avisos];
       if (fallas.length) avisos.unshift("Datos incompletos — " + fallas.join(" · "));
       if (avisos.length) mostrarAviso(avisos.join(" "));
       salida.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1276,6 +1359,549 @@
       btn.disabled = false; btn.textContent = "Calcular acumulado";
     }
   });
+
+  // ---------- varias parcelas desde Excel ----------
+  // El lector de Excel (SheetJS) solo se baja cuando se usa esta parte.
+  const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.core.min.js";
+  const XLSX_SRI = "sha384-+Vs0lbfRt7mOFk7nllUwVGaNHhoqQ8RjqUF8Dl2CrJxmL5CfKbQPdTymQkQym+bK";
+  let cargandoXLSX = null;
+  function cargarXLSX() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!cargandoXLSX) cargandoXLSX = new Promise((ok, mal) => {
+      const sc = document.createElement("script");
+      sc.src = XLSX_URL; sc.integrity = XLSX_SRI; sc.crossOrigin = "anonymous";
+      sc.onload = () => window.XLSX ? ok(window.XLSX) : mal(new Error("No se pudo cargar el lector de Excel."));
+      sc.onerror = () => {
+        cargandoXLSX = null; sc.remove();
+        mal(new Error("No se pudo cargar el lector de Excel. Revisa la conexión a internet e inténtalo otra vez."));
+      };
+      document.head.appendChild(sc);
+    });
+    return cargandoXLSX;
+  }
+
+  const sinAcentos = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const normal = s => sinAcentos(s).replace(/[^a-z0-9]+/g, " ").trim();
+
+  // qué dato trae cada columna, por su encabezado
+  function columnaDe(h) {
+    const t = normal(h);
+    if (!t) return null;
+    const num = (t.match(/\d+/) || [])[0];
+    if (/lamina/.test(t)) return num ? { tipo: "lamina", n: +num } : null;
+    if (/previst|permitid|cuantos riegos|total de riegos|numero de riegos|^n riegos/.test(t)) return { tipo: "nriegos" };
+    if (/presiembra|asiento/.test(t)) return { tipo: "asiento" };
+    if (/riego|auxilio/.test(t)) return num ? { tipo: "riego", n: +num } : null;
+    if (/siembra|sembr/.test(t)) return { tipo: "siembra" };
+    if (/^(coordenadas|ubicacion|coord)\b/.test(t)) return { tipo: "coords" };
+    if (/^lat/.test(t)) return { tipo: "lat" };
+    if (/^(lon|lng)/.test(t)) return { tipo: "lon" };
+    if (/^(ha|has|hectareas?|superficie|sup|area)\b/.test(t)) return { tipo: "ha" };
+    if (/^(parte|lote|seccion|tabla|fraccion|tanda)\b/.test(t)) return { tipo: "parte" };
+    if (/^(parcela|nombre|predio|campo|terreno|rancho)\b/.test(t)) return { tipo: "parcela" };
+    return null;
+  }
+
+  const MESES = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8,
+                  sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+  const fechaValida = (a, m, d) => {
+    if (a < 100) a += 2000;
+    const f = new Date(Date.UTC(a, m - 1, d));
+    if (a < 1990 || a > 2100 || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return null;
+    return f.toISOString().slice(0, 10);
+  };
+  // "" si la celda está vacía, null si no se entiende. Acepta fecha de Excel, 10/11/2026,
+  // 2026-11-10, 10-nov-2026 y "10 de noviembre de 2026" (día antes que mes, como en México).
+  function leerFecha(v, base1904) {
+    if (v == null || v === "") return "";
+    if (typeof v === "number") {
+      if (v < 20000 || v > 80000) return null;
+      const ms = Date.UTC(1899, 11, 30) + (Math.floor(v) + (base1904 ? 1462 : 0)) * 86400000;
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+    if (v instanceof Date) return isNaN(v) ? null : iso(v);
+    let t = normal(v);
+    if (!t) return "";
+    t = t.replace(/^(\d{1,4} \d{1,2} \d{1,4}) \d{1,2} \d{2}.*$/, "$1");   // sin la hora
+    let m;
+    if ((m = t.match(/^(\d{4}) (\d{1,2}) (\d{1,2})$/))) return fechaValida(+m[1], +m[2], +m[3]);
+    if ((m = t.match(/^(\d{1,2}) (\d{1,2}) (\d{2}|\d{4})$/))) {
+      let d = +m[1], mes = +m[2];
+      if (mes > 12 && d <= 12) [d, mes] = [mes, d];   // vino como mes/día
+      return fechaValida(+m[3], mes, d);
+    }
+    if ((m = t.match(/^(\d{1,2}) (?:de )?([a-z]{3})[a-z]* (?:de |del )?(\d{2}|\d{4})$/)) && MESES[m[2]])
+      return fechaValida(+m[3], MESES[m[2]], +m[1]);
+    return null;
+  }
+
+  const distanciaKm = (a, b) => {
+    const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+  };
+
+  // Filas de la hoja (arreglos de celdas) -> partes sembradas
+  function leerLotes(filas, base1904) {
+    let hi = -1, cols = null;
+    for (let r = 0; r < Math.min(filas.length, 15); r++) {
+      const c = (filas[r] || []).map(columnaDe);
+      if (c.some(x => x && x.tipo === "siembra") && c.filter(Boolean).length >= 2) { hi = r; cols = c; break; }
+    }
+    if (hi < 0) throw new Error("No encontré los encabezados: el archivo necesita una columna «Siembra» y otra con el nombre de la parcela o las coordenadas. Descarga la plantilla para ver el formato.");
+
+    const idx = tipo => cols.findIndex(c => c && c.tipo === tipo);
+    const cRiegos = cols.map((c, i) => c && c.tipo === "riego" ? { n: c.n, i } : null).filter(Boolean).sort((a, b) => a.n - b.n);
+    const cLamina = n => cols.findIndex(c => c && c.tipo === "lamina" && c.n === n);
+    const texto = v => String(v ?? "").trim();
+
+    const lotes = [], errores = [];
+    let ultimoNombre = "", oeste = 0;
+    for (let r = hi + 1; r < filas.length; r++) {
+      const f = filas[r] || [];
+      const celda = i => i >= 0 ? f[i] : "";
+      const fila = r + 1;
+      let nombre = texto(celda(idx("parcela")));
+      const vSiembra = celda(idx("siembra"));
+      if (vSiembra === "" || vSiembra == null) {
+        // renglón vacío o de notas; si trae nombre o riegos, se avisa
+        if (nombre || cRiegos.some(c => texto(f[c.i]))) errores.push(`Fila ${fila}${nombre ? ` (${nombre})` : ""}: falta la fecha de siembra.`);
+        continue;
+      }
+      if (!nombre) nombre = ultimoNombre || `Parcela ${lotes.length + 1}`;   // celdas combinadas
+      ultimoNombre = nombre;
+
+      const inicio = leerFecha(vSiembra, base1904);
+      if (!inicio) { errores.push(`Fila ${fila} (${nombre}): no se entiende la fecha de siembra «${texto(vSiembra)}».`); continue; }
+
+      // coordenadas: columnas separadas o una sola "25.9091, -109.1211" (como la copia Google Maps)
+      let tLat = texto(celda(idx("lat"))), tLon = texto(celda(idx("lon")));
+      if (!tLat && !tLon && idx("coords") >= 0) {
+        const c = texto(celda(idx("coords")));
+        const m = c.match(/^(.*?[NSns])\s*[,;]?\s*(.+)$/) || c.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+        if (m) { tLat = m[1]; tLon = m[2]; }
+      }
+      let lat = tLat ? leerCoord(tLat, true) : NaN;
+      let lon = tLon ? leerCoord(tLon, false) : NaN;
+      // longitud sin signo ni letra: en México siempre es Oeste
+      if (lon > 0 && !/[-EWO]/i.test(tLon)) { lon = -lon; oeste++; }
+      const sinCoords = !tLat && !tLon;
+      if (!sinCoords && (!isFinite(lat) || !isFinite(lon))) {
+        errores.push(`Fila ${fila} (${nombre}): no se entienden las coordenadas «${tLat}» «${tLon}».`); continue;
+      }
+
+      const riegos = [];
+      cRiegos.forEach(c => {
+        const v = f[c.i];
+        const fe = leerFecha(v, base1904);
+        if (fe === "") return;
+        if (!fe) { errores.push(`Fila ${fila} (${nombre}): no se entiende la fecha del riego ${c.n} «${texto(v)}»; no se tomó en cuenta.`); return; }
+        const lam = parseFloat(String(celda(cLamina(c.n))).replace(",", "."));
+        riegos.push({ fecha: fe, lamina: lam > 0 ? lam : null });
+      });
+      const ha = parseFloat(String(celda(idx("ha"))).replace(",", "."));
+      const nr = parseInt(celda(idx("nriegos")), 10);
+      const tAs = normal(celda(idx("asiento")));
+      lotes.push({
+        fila, parcela: nombre, parte: texto(celda(idx("parte"))),
+        ha: ha > 0 ? ha : null, lat: sinCoords ? null : lat, lon: sinCoords ? null : lon, inicio,
+        riegos: riegos.sort((a, b) => a.fecha.localeCompare(b.fecha)),
+        nriegos: nr > 0 && nr <= 12 ? nr : null,
+        asiento: /^(no|n|0|false|falso)$/.test(tAs) ? false : /^(si|s|x|1|true|verdadero)$/.test(tAs) ? true : null
+      });
+    }
+
+    // las partes sin coordenadas toman las de otra fila de la misma parcela
+    const coordsDe = new Map();
+    lotes.forEach(l => { if (l.lat != null && !coordsDe.has(l.parcela)) coordsDe.set(l.parcela, { lat: l.lat, lon: l.lon }); });
+    const buenos = lotes.filter(l => {
+      if (l.lat != null) return true;
+      const c = coordsDe.get(l.parcela);
+      if (c) { l.lat = c.lat; l.lon = c.lon; return true; }
+      errores.push(`Fila ${l.fila} (${l.parcela}): faltan las coordenadas.`);
+      return false;
+    });
+
+    // parcelas sembradas en varias tandas sin nombre de parte: A, B, C…
+    const porParcela = new Map();
+    buenos.forEach(l => porParcela.set(l.parcela, [...(porParcela.get(l.parcela) || []), l]));
+    porParcela.forEach(ls => {
+      if (ls.length < 2) return;
+      ls.forEach((l, k) => { if (!l.parte) l.parte = String.fromCharCode(65 + (k % 26)); });
+    });
+
+    return { lotes: buenos, errores, oeste };
+  }
+
+  // Parcelas a menos de `radio` km de la primera de un grupo comparten clima: el de
+  // Open-Meteo viene en cuadros de varios kilómetros, así que darían casi lo mismo.
+  function agrupar(lotes, radio = 5) {
+    const grupos = [];
+    lotes.forEach(l => {
+      let g = grupos.find(g => distanciaKm(g.semilla, l) <= radio);
+      if (!g) { g = { semilla: { lat: l.lat, lon: l.lon }, miembros: [] }; grupos.push(g); }
+      g.miembros.push(l);
+      l.grupo = grupos.indexOf(g);
+    });
+    grupos.forEach(g => {
+      g.lat = g.miembros.reduce((s, l) => s + l.lat, 0) / g.miembros.length;
+      g.lon = g.miembros.reduce((s, l) => s + l.lon, 0) / g.miembros.length;
+      g.parcelas = [...new Set(g.miembros.map(l => l.parcela))];
+      g.lejos = Math.max(...g.miembros.map(l => distanciaKm(g, l)));
+    });
+    return grupos;
+  }
+
+  // ----- lista cargada (se recuerda en este dispositivo) -----
+  const CLAVE_LOTES = "gdu-lotes-v1";
+  let lotesCargados = null;
+  let ultimoLote = null;
+  const nombreLote = l => l.parte ? `${l.parcela} · ${l.parte}` : l.parcela;
+
+  function refrescarLotes() {
+    const L = lotesCargados;
+    $("acciones-lotes").hidden = !L;
+    if (!L) { $("eco-lotes").textContent = ""; return; }
+    const parcelas = new Set(L.lotes.map(l => l.parcela)).size;
+    const ha = L.lotes.reduce((s, l) => s + (l.ha || 0), 0);
+    const grupos = agrupar(L.lotes.map(l => ({ ...l }))).length;
+    $("eco-lotes").textContent = `«${L.archivo}» (${fechaLarga(L.cargado)}): ${L.lotes.length} ${L.lotes.length === 1 ? "parte" : "partes"} de ` +
+      `${parcelas} ${parcelas === 1 ? "parcela" : "parcelas"}${ha ? `, ${nf(ha, 1)} ha` : ""} · ` +
+      `${grupos} ${grupos === 1 ? "zona de clima" : "zonas de clima"}` +
+      `${L.errores.length ? ` · ${L.errores.length} ${L.errores.length === 1 ? "fila con problema" : "filas con problema"}` : ""}`;
+  }
+
+  function guardarLotes() {
+    try { localStorage.setItem(CLAVE_LOTES, JSON.stringify(lotesCargados)); } catch (e) {}
+  }
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_LOTES) || "null");
+    if (g && Array.isArray(g.lotes) && g.lotes.length) lotesCargados = { errores: [], ...g };
+  } catch (e) {}
+  refrescarLotes();
+
+  $("btn-quitar-lotes").addEventListener("click", () => {
+    if (!confirm("¿Quitar la lista de parcelas de este dispositivo? El archivo de Excel no se borra.")) return;
+    lotesCargados = null;
+    try { localStorage.removeItem(CLAVE_LOTES); } catch (e) {}
+    refrescarLotes();
+  });
+
+  // CSV de Excel en español: suele venir en Windows-1252 y separado con punto y coma
+  async function abrirLibro(X, archivo) {
+    const bytes = new Uint8Array(await archivo.arrayBuffer());
+    if (/\.(csv|txt)$/i.test(archivo.name)) {
+      let txt;
+      try { txt = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch (e) { txt = new TextDecoder("windows-1252").decode(bytes); }
+      txt = txt.replace(/^﻿/, "");
+      const primera = txt.split(/\r?\n/)[0];
+      const sep = (primera.match(/;/g) || []).length > (primera.match(/,/g) || []).length ? ";" : ",";
+      // raw: que 10/11/2026 se quede como texto y no se vuelva 11 de octubre
+      return X.read(txt, { type: "string", raw: true, FS: sep });
+    }
+    return X.read(bytes, { type: "array" });
+  }
+
+  $("archivo-lotes").addEventListener("change", async e => {
+    const archivo = e.target.files && e.target.files[0];
+    if (!archivo) return;
+    ocultarAviso();
+    $("eco-lotes").textContent = "Leyendo el archivo…";
+    try {
+      const X = await cargarXLSX();
+      const libro = await abrirLibro(X, archivo);
+      const base1904 = !!(libro.Workbook && libro.Workbook.WBProps && libro.Workbook.WBProps.date1904);
+      let res = null, problema = null;
+      for (const hoja of libro.SheetNames) {
+        const filas = X.utils.sheet_to_json(libro.Sheets[hoja], { header: 1, raw: true, defval: "" });
+        try { res = leerLotes(filas, base1904); if (res.lotes.length) break; }
+        catch (err) { problema = problema || err; }
+      }
+      if (!res) throw problema;
+      if (!res.lotes.length) throw new Error("No quedó ninguna parcela que se pueda calcular. " + res.errores.slice(0, 4).join(" "));
+      lotesCargados = { archivo: archivo.name, cargado: iso(new Date()), lotes: res.lotes, errores: res.errores };
+      guardarLotes();
+      refrescarLotes();
+      const avisos = [];
+      if (res.errores.length) avisos.push("Se brincaron o corrigieron algunas filas — " + res.errores.slice(0, 6).join(" ") +
+        (res.errores.length > 6 ? ` (y ${res.errores.length - 6} más)` : ""));
+      if (res.oeste) avisos.push(`A ${res.oeste} longitud(es) sin signo se les puso Oeste (negativo).`);
+      if (avisos.length) mostrarAviso(avisos.join(" "));
+    } catch (err) {
+      refrescarLotes();
+      mostrarAviso(err.message || "No se pudo leer el archivo.");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  // ----- plantilla -----
+  // fecha como número de Excel con formato día/mes/año (las fechas de JavaScript se
+  // pueden recorrer un día por la zona horaria)
+  const celdaFecha = f => f ? { t: "n", v: diasEntre("1899-12-30", f), z: "dd/mm/yyyy" } : "";
+
+  function descargarLibro(X, hojas, nombre) {
+    const libro = X.utils.book_new();
+    hojas.forEach(([titulo, filas, anchos]) => {
+      const hoja = X.utils.aoa_to_sheet(filas);
+      if (anchos) hoja["!cols"] = anchos.map(w => ({ wch: w }));
+      X.utils.book_append_sheet(libro, hoja, titulo);
+    });
+    X.writeFile(libro, nombre);
+  }
+
+  $("btn-plantilla").addEventListener("click", async () => {
+    ocultarAviso();
+    try {
+      const X = await cargarXLSX();
+      const a = hoy.getFullYear() - (hoy.getMonth() < 6 ? 1 : 0);   // la siembra de este ciclo otoño-invierno
+      descargarLibro(X, [
+        ["Parcelas", [
+          ["Parcela", "Parte", "Hectáreas", "Latitud", "Longitud", "Siembra", "Riego 1", "Riego 2", "Riego 3", "Riego 4"],
+          ["Parcela norte", "A", 6, `25°47'26.9"N`, `108°59'46.7"O`, celdaFecha(`${a}-11-10`), celdaFecha(`${a}-12-28`), "", "", ""],
+          ["Parcela norte", "B", 2, "", "", celdaFecha(`${a}-11-16`), "", "", "", ""],
+          ["El canal", "", 8, 25.8312, -109.0544, celdaFecha(`${a}-11-05`), "", "", "", ""]
+        ], [18, 7, 10, 14, 15, 12, 12, 12, 12, 12]],
+        ["Instrucciones", [
+          ["Cómo llenar la hoja Parcelas"],
+          ["Una fila por cada parte sembrada. Si una parcela se sembró en dos tandas, pon dos filas con el mismo nombre."],
+          ["Parte: letra o nombre de la tanda (opcional). Hectáreas: opcional, sirve para el volumen de agua."],
+          ["Latitud y longitud: 25.7908 y -108.9963, o 25°47'26.9\"N y 108°59'46.7\"O. Si una parte no trae, usa las de otra fila de la misma parcela."],
+          ["Siembra y riegos: fecha de Excel o texto día/mes/año (10/11/2026). Los riegos son los de auxilio ya hechos; el de presiembra no se anota."],
+          ["Se pueden agregar más columnas Riego 5, Riego 6… Las columnas que no se reconocen (notas, semilla) se ignoran."],
+          ["Opcionales: «Riegos previstos» (si una parcela tiene un número distinto al de la página), «Lámina 1», «Lámina 2»… en mm, y «Presiembra» (sí/no)."],
+          ["La fecha final, el cultivo, el suelo, el método y la lámina se toman de la página y valen para todas."],
+          ["Las filas de ejemplo se pueden borrar o reemplazar."]
+        ], [110]]
+      ], "Plantilla_parcelas_GDU.xlsx");
+    } catch (err) { mostrarAviso(err.message); }
+  });
+
+  // ----- cálculo de todas -----
+  $("btn-lotes").addEventListener("click", async () => {
+    ocultarAviso();
+    if (!lotesCargados) return;
+    const fin = $("fin").value;
+    const base = parseFloat($("base").value), tope = parseFloat($("tope").value);
+    const objetivo = $("objetivo").value === "" ? null : parseFloat($("objetivo").value);
+    if (!fin) return mostrarAviso("Falta la fecha final del análisis.");
+    if (!isFinite(base) || !isFinite(tope) || tope <= base) return mostrarAviso("La temperatura tope debe ser mayor que la base.");
+
+    const errores = [...lotesCargados.errores];
+    const lotes = lotesCargados.lotes.map(l => ({ ...l })).filter(l => {
+      if (l.inicio <= fin) return true;
+      errores.push(`${nombreLote(l)}: se sembró el ${fechaLarga(l.inicio)}, después de la fecha final.`);
+      return false;
+    });
+    if (!lotes.length) return mostrarAviso("Ninguna parcela se sembró antes de la fecha final del análisis.");
+
+    const grupos = agrupar(lotes);
+    const puntos = grupos.map(g => ({ lat: g.lat, lon: g.lon }));
+    const inicioMin = lotes.map(l => l.inicio).sort()[0];
+    const inicioMax = lotes.map(l => l.inicio).sort().pop();
+
+    const btn = $("btn-lotes"), btn1 = $("btn-calcular");
+    btn.disabled = btn1.disabled = true;
+    btn.textContent = `Consultando el clima (${grupos.length} ${grupos.length === 1 ? "zona" : "zonas"})…`;
+    try {
+      const climas = await traerClimaVarios(puntos, inicioMin, fin);
+      // los promedios de años anteriores: una sola vez para todas las zonas, y solo si hacen falta
+      let normales = null;
+      const normalesDe = () => normales || (normales = traerNormalesVarios(puntos, inicioMin,
+        [fin, sumarDias(inicioMax, 330)].sort().pop()).catch(() => puntos.map(() => new Map())));
+      const op0 = opcionesFormulario();
+      const resultados = [];
+      for (const [k, l] of lotes.entries()) {
+        btn.textContent = `Calculando ${k + 1} de ${lotes.length}…`;
+        await new Promise(r => setTimeout(r, 0));   // que la pantalla alcance a mostrar el avance
+        const p = { nombre: nombreLote(l), lat: l.lat, lon: l.lon, inicio: l.inicio, fin, base, tope, objetivo };
+        // un riego con fecha después de la fecha final todavía no pasa: no se cuenta como hecho
+        const futuros = l.riegos.filter(r => r.fecha > fin);
+        if (futuros.length) errores.push(`${p.nombre}: ${futuros.length === 1 ? "el riego del" : "los riegos del"} ${futuros.map(r => fechaLarga(r.fecha)).join(", ")} ${futuros.length === 1 ? "queda" : "quedan"} después de la fecha final; no se ${futuros.length === 1 ? "tomó" : "tomaron"} en cuenta.`);
+        const op = { ...op0, riego: { ...op0.riego,
+          superficie: l.ha,
+          n: l.nriegos || op0.riego.n,
+          asiento: l.asiento ?? op0.riego.asiento,
+          aplicados: l.riegos.filter(r => r.fecha <= fin).map(r => ({ fecha: r.fecha, lamina: r.lamina || op0.riego.lamina })) } };
+        try {
+          const reales = climas[l.grupo].dias.filter(d => d.fecha >= l.inicio);
+          const r = await calcularCiclo(p, op, reales, async () => (await normalesDe())[l.grupo], null);
+          r.etapas = calcularEtapas(r.dias, r.agua ? r.agua.gdaMadurez : op.gdamad, r.corte, r.secado);
+          r.lote = l;
+          resultados.push(r);
+        } catch (err) {
+          errores.push(`${p.nombre}: ${err.message}`);
+        }
+      }
+      if (!resultados.length) throw new Error("No se pudo calcular ninguna parcela. " + errores.slice(0, 3).join(" "));
+      ultimoLote = { resultados, grupos, errores, fin, fallas: climas[0].fallas, orden: ultimoLote ? ultimoLote.orden : "archivo" };
+      pintarResumen();
+      if (ultimoLote.fallas.length) mostrarAviso("Datos incompletos — " + ultimoLote.fallas.join(" · "));
+      salida.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      mostrarAviso(err.message || "No se pudo consultar el clima. Revisa tu conexión.");
+    } finally {
+      btn.disabled = btn1.disabled = false;
+      btn.textContent = "Calcular todas las parcelas";
+    }
+  });
+
+  // lo que va en cada renglón del resumen
+  function datosResumen(r) {
+    const e = r.etapas, a = r.agua;
+    const hoyDia = [...r.dias].reverse().find(d => d.fecha <= r.corte) || r.dias[0];
+    const pend = a ? a.eventos.filter(x => !x.hecho) : [];
+    const prox = pend[0] || null;
+    return {
+      r, hoyDia, e, a, prox,
+      diasSiembra: diasEntre(r.p.inicio, hoyDia.fecha),
+      urge: prox && prox.fecha <= r.corte,
+      claveRiego: prox ? prox.fecha : "9999",
+      claveCosecha: e && e.fCosecha ? e.fCosecha : "9999"
+    };
+  }
+
+  const ORDENES = {
+    archivo: ["el orden del archivo", (x, y) => x.r.lote.fila - y.r.lote.fila],
+    riego:   ["próximo riego",        (x, y) => x.claveRiego.localeCompare(y.claveRiego) || x.r.lote.fila - y.r.lote.fila],
+    cosecha: ["cosecha",              (x, y) => x.claveCosecha.localeCompare(y.claveCosecha) || x.r.lote.fila - y.r.lote.fila],
+    siembra: ["siembra",              (x, y) => x.r.p.inicio.localeCompare(y.r.p.inicio) || x.r.lote.fila - y.r.lote.fila],
+    parcela: ["nombre de la parcela", (x, y) => x.r.p.nombre.localeCompare(y.r.p.nombre, "es")]
+  };
+
+  function textoRiego(x) {
+    const { a, prox, r } = x;
+    if (!a) return ["—", ""];
+    if (!prox) return [a.llegaMadurez || (x.e && x.e.enMadurez) ? "Ya no hace falta" : "—",
+                       a.eventos.length ? "" : "el suelo aún no llega al punto de riego"];
+    const d = diasEntre(r.corte, prox.fecha);
+    return [`${prox.fecha <= r.corte ? "Ya tocaba · " : ""}${prox.estimado ? "≈ " : ""}${fechaCorta(prox.fecha)}`,
+            prox.fecha <= r.corte ? `riego ${prox.numero}, hace ${-d} ${-d === 1 ? "día" : "días"}`
+                                  : `riego ${prox.numero}, en ${d} ${d === 1 ? "día" : "días"}`];
+  }
+
+  function pintarResumen() {
+    const L = ultimoLote;
+    const filas = L.resultados.map(datosResumen).sort(ORDENES[L.orden][1]);
+    const corte = L.resultados[0].corte;
+    const ha = L.resultados.reduce((s, r) => s + (r.lote.ha || 0), 0);
+    const cosechas = L.resultados.map(r => r.etapas && r.etapas.fCosecha).filter(Boolean).sort();
+    const urgentes = filas.filter(x => x.urge).length;
+    const proxGeneral = filas.filter(x => x.prox && !x.urge).map(x => x.prox.fecha).sort()[0];
+
+    salida.innerHTML = `
+      <div class="cifras">
+        <div class="cifra destacada">
+          <div class="k">Partes calculadas</div>
+          <div class="v">${L.resultados.length}${ha ? ` <span class="u">${nf(ha, 1)} ha</span>` : ""}</div>
+        </div>
+        <div class="cifra">
+          <div class="k">Zonas de clima</div>
+          <div class="v">${L.grupos.length} <span class="u">${L.grupos.length === 1 ? "consulta" : "consultas"}</span></div>
+        </div>
+        <div class="cifra">
+          <div class="k">${urgentes ? "Riegos atrasados" : "Siguiente riego"}</div>
+          <div class="v" style="font-size:${urgentes || !proxGeneral ? "26px" : "17px"};padding-top:${urgentes || !proxGeneral ? "0" : "5px"}">${urgentes ? urgentes : proxGeneral ? fechaLarga(proxGeneral) : "—"}</div>
+        </div>
+        <div class="cifra">
+          <div class="k">Cosecha desde ≈</div>
+          <div class="v" style="font-size:17px;padding-top:5px">${cosechas.length ? `${fechaCorta(cosechas[0])}${cosechas.length > 1 && cosechas.at(-1) !== cosechas[0] ? ` – ${fechaCorta(cosechas.at(-1))}` : ""}` : "—"}</div>
+        </div>
+      </div>
+
+      <div class="seccion">
+        <h2>Todas las parcelas al ${fechaLarga(corte)}</h2>
+        <label class="ordenar">Ordenar por
+          <select id="orden-lotes">${Object.entries(ORDENES).map(([k, [t]]) => `<option value="${k}"${k === L.orden ? " selected" : ""}>${t}</option>`).join("")}</select>
+        </label>
+        <div class="caja-tabla alta">
+          <table class="resumen">
+            <thead><tr>
+              <th class="izq">Parcela</th><th class="izq">Próximo riego</th><th>Cosecha desde</th>
+              <th class="izq">Etapa</th><th>GDU</th><th>Siembra</th><th>Riegos</th><th>Madurez</th>
+            </tr></thead>
+            <tbody>
+              ${filas.map(x => {
+                const { r, e, a, hoyDia } = x;
+                const [rTxt, rSub] = textoRiego(x);
+                const i = L.resultados.indexOf(r);
+                return `<tr>
+                  <td class="izq"><button type="button" class="ver" data-i="${i}">${esc(r.p.nombre)}</button>
+                    <span class="sub">${r.lote.ha ? `${nf(r.lote.ha, 1)} ha · ` : ""}zona ${r.lote.grupo + 1}</span></td>
+                  <td class="izq${x.urge ? " urge" : ""}">${rTxt}<span class="sub">${rSub}</span></td>
+                  <td>${e && e.fCosecha ? fechaLarga(e.fCosecha) : "—"}${e && e.diasCiclo ? `<span class="sub">${e.diasCiclo} días</span>` : ""}</td>
+                  <td class="izq">${e ? e.textoActual : "—"}${e && e.critico ? '<span class="critico">crítico</span>' : ""}<span class="sub">${e ? e.subActual : ""}</span></td>
+                  <td>${nf(hoyDia.acum, 0)}${hoyDia.gda != null ? `<span class="sub">${nf(hoyDia.gda, 0)} °D</span>` : ""}</td>
+                  <td>${fechaCorta(r.p.inicio)}<span class="sub">${x.diasSiembra} días</span></td>
+                  <td>${a ? `${a.hechos} de ${a.n}` : "—"}<span class="sub">${a && a.faltaron ? "no alcanzan" : a ? "hechos" : ""}</span></td>
+                  <td>${e && e.fMadurez ? `${e.fMadurez.estimada ? "≈ " : ""}${fechaCorta(e.fMadurez.fecha)}` : "—"}</td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+        <p class="nota-metodo">Toca el nombre de una parcela para ver su gráfica, sus etapas y su calendario de riegos.
+          Las fechas futuras usan el clima promedio de los 3 años anteriores y se recorren solas conforme llegan datos reales.</p>
+        ${L.errores.length ? `<ul class="errores-lotes">${L.errores.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+      </div>
+
+      <div class="seccion">
+        <h2>Zonas de clima</h2>
+        <p class="nota-metodo" style="margin-top:0">Las parcelas a menos de 5 km entre sí comparten el mismo clima: Open-Meteo lo da en cuadros
+          de varios kilómetros, así que pedirlo por separado daría prácticamente lo mismo. Todas las zonas van en la misma petición.</p>
+        <ol class="grupos">
+          ${L.grupos.map(g => `<li>${g.lat.toFixed(4)}, ${g.lon.toFixed(4)}${g.lejos >= 0.1 ? ` (hasta ${nf(g.lejos, 1)} km del centro)` : ""}: ${g.parcelas.map(esc).join(", ")}</li>`).join("")}
+        </ol>
+        <div class="acciones">
+          <button type="button" id="btn-resumen-xlsx">Descargar resumen en Excel</button>
+          <button type="button" id="btn-imprimir">Imprimir o guardar en PDF</button>
+        </div>
+      </div>`;
+
+    $("orden-lotes").addEventListener("change", e => { L.orden = e.target.value; pintarResumen(); });
+    salida.querySelectorAll(".ver").forEach(b => b.addEventListener("click", () => verLote(+b.dataset.i)));
+    $("btn-resumen-xlsx").addEventListener("click", descargarResumen);
+    $("btn-imprimir").addEventListener("click", () => window.print());
+  }
+
+  function verLote(i) {
+    const r = ultimoLote.resultados[i];
+    ultimos = r;
+    pintar(r.p, r.dias, r.agua, null, r.corte, r.secado);
+    salida.insertAdjacentHTML("afterbegin",
+      `<div class="acciones" style="margin:0 0 14px"><button type="button" id="btn-volver">← Volver a todas las parcelas</button></div>`);
+    $("btn-volver").addEventListener("click", () => {
+      pintarResumen();
+      const b = salida.querySelector(`.ver[data-i="${i}"]`);
+      if (b) { b.scrollIntoView({ block: "center" }); b.focus({ preventScroll: true }); }
+    });
+    salida.scrollIntoView({ block: "start" });
+  }
+
+  async function descargarResumen() {
+    try {
+      const X = await cargarXLSX();
+      const L = ultimoLote;
+      const filas = L.resultados.map(datosResumen).sort(ORDENES[L.orden][1]);
+      const enc = ["Parcela", "Parte", "Hectáreas", "Latitud", "Longitud", "Zona de clima", "Siembra", "Días desde siembra",
+                   "GDU", "°D INIFAP", "Etapa", "Próximo riego", "Riego atrasado", "Riegos hechos", "Riegos previstos",
+                   "Riegos sugeridos (fechas)", "Madurez", "Cosecha desde", "Días de ciclo"];
+      const datos = filas.map(x => {
+        const { r, e, a, hoyDia, prox } = x;
+        return [r.lote.parcela, r.lote.parte, r.lote.ha ?? "", +r.p.lat.toFixed(6), +r.p.lon.toFixed(6), r.lote.grupo + 1,
+                celdaFecha(r.p.inicio), x.diasSiembra, Math.round(hoyDia.acum), hoyDia.gda != null ? Math.round(hoyDia.gda) : "",
+                e ? e.textoActual : "", prox ? celdaFecha(prox.fecha) : "", x.urge ? "sí" : "",
+                a ? a.hechos : "", a ? a.n : "",
+                a ? a.eventos.filter(v => !v.hecho).map(v => fechaCorta(v.fecha)).join(", ") : "",
+                e && e.fMadurez ? celdaFecha(e.fMadurez.fecha) : "", e && e.fCosecha ? celdaFecha(e.fCosecha) : "",
+                e && e.diasCiclo ? e.diasCiclo : ""];
+      });
+      descargarLibro(X, [[`Al ${L.resultados[0].corte}`, [enc, ...datos],
+        [18, 7, 10, 11, 12, 8, 12, 9, 8, 9, 26, 13, 9, 9, 9, 26, 12, 13, 9]]],
+        `GDU_parcelas_${L.resultados[0].corte}.xlsx`);
+    } catch (err) { mostrarAviso(err.message || "No se pudo armar el Excel."); }
+  }
 
   // ---------- render ----------
   function pintar(p, dias, agua, ajuste, corte, secado) {
@@ -1394,10 +2020,12 @@
 
 
   // ---------- etapas del cultivo ----------
-  function seccionFenologia(dias, agua, corte, secado) {
+  // Fechas de etapas, madurez y cosecha de una serie ya calculada (la usan la sección
+  // de etapas y el resumen de varias parcelas)
+  function calcularEtapas(dias, gdaMadurez, corte, secado) {
     const cal = cultivoActual().inifap;
-    if (!cal || dias[0].gda == null) return "";
-    const etapas = etapasEscaladas(cal, agua ? agua.gdaMadurez : Math.max(parseFloat($("gdamad").value) || cultivoActual().madurez || 1451, 200));
+    if (!cal || !dias.length || dias[0].gda == null) return null;
+    const etapas = etapasEscaladas(cal, gdaMadurez);
     const gdaR6 = etapas[etapas.length - 1].gda;
 
     const hoy = [...dias].reverse().find(d => d.fecha <= corte) || dias[0];
@@ -1435,6 +2063,18 @@
     const subActual = !enMadurez ? `${nf(hoy.gda, 0)} °D de ${nf(gdaR6, 0)}`
                     : fMadurez ? `madurez el ${fechaCorta(fMadurez.fecha)}${listo ? ` · seca desde el ${fechaCorta(fCosecha)}` : ""}`
                     : "madurez alcanzada";
+
+    return { cal, etapas, gdaR6, hoy, actual, siguiente, critico, sig, fCritico, fFinCritico, fMadurez,
+             fCosecha, diasCiclo, enMadurez, faltanCosecha, listo, textoActual, subActual };
+  }
+
+  const gdamadFormulario = () => Math.max(parseFloat($("gdamad").value) || cultivoActual().madurez || 1451, 200);
+
+  function seccionFenologia(dias, agua, corte, secado) {
+    const r = calcularEtapas(dias, agua ? agua.gdaMadurez : gdamadFormulario(), corte, secado);
+    if (!r) return "";
+    const { cal, etapas, gdaR6, hoy, critico, siguiente, sig, fCritico, fFinCritico, fMadurez, fCosecha,
+            diasCiclo, enMadurez, faltanCosecha, listo, textoActual, subActual } = r;
 
     return `
       <div class="seccion">
@@ -1606,14 +2246,14 @@
           : `<div class="riegos">${tarjetas}</div>`}
         ${agua.fueraDeRango.length ? `<p class="nota-metodo"><strong>Nota:</strong> ${agua.fueraDeRango.length} riego(s) anotado(s) quedan fuera del periodo analizado y no se tomaron en cuenta.</p>` : ""}
         ${agua.hechos ? `<p class="nota-metodo">Se tomaron como ciertos los ${agua.hechos} riego(s) que anotaste; de la última fecha en adelante el calendario se recalculó con el agua que quedó en el suelo.</p>` : ""}
-        ${agua.faltaron && agua.sed && agua.etapas ? `<p class="nota-metodo"><strong>Riegos limitados:</strong> con ${$("nriegos").value} riegos de auxilio de hasta ${$("lamina").value} mm
+        ${agua.faltaron && agua.sed && agua.etapas ? `<p class="nota-metodo"><strong>Riegos limitados:</strong> con ${agua.n} riegos de auxilio de hasta ${agua.laminaMax} mm
           el agua no alcanza para tener el suelo húmedo hasta la madurez: el cultivo pasaría unos ${agua.sed.total} días con sed,
           ${textoSed(agua.sed)}.
           ${agua.repartido
             ? `Las fechas se acomodaron para que la sed caiga donde menos baja el rendimiento (regando en cuanto el suelo lo pide serían ${agua.comparacion.total} días: ${textoSed(agua.comparacion)}).`
             : `Estas fechas ya son las que menos castigan: moverlas dejaría con sed la floración, que es lo más delicado.`}
           Con un riego más se evitaría.</p>`
-          : agua.faltaron ? `<p class="nota-metodo"><strong>Ojo:</strong> con ${$("nriegos").value} riegos de hasta ${$("lamina").value} mm el suelo vuelve a quedar seco antes de terminar el ciclo. Hay que contemplar un riego más.</p>` : ""}
+          : agua.faltaron ? `<p class="nota-metodo"><strong>Ojo:</strong> con ${agua.n} riegos de hasta ${agua.laminaMax} mm el suelo vuelve a quedar seco antes de terminar el ciclo. Hay que contemplar un riego más.</p>` : ""}
         ${pendientes.length ? `<p class="nota-metodo"><strong>Por regar:</strong> ${pendientes.length} riego(s), ${nf(brutaPendiente, 0)} mm brutos en total · ${volumenTexto(brutaPendiente, agua)}.</p>` : ""}
         <p class="nota-metodo">
           ${agua.calibrada
