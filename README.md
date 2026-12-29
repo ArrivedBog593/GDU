@@ -164,7 +164,7 @@ Con la siembra y la cosecha reales de un ciclo pasado, la calculadora busca cuá
 
 ### Etapas fenológicas (°D acumulados, método INIFAP)
 
-En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (606 con los 2000 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. Así coincide con el primer riego de auxilio del valle, a unos 40 días en siembras de principios de noviembre. Las hojas intermedias que usan los riegos (6, 8 y 14 hojas) se reparten parejo entre emergencia y V10.
+En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (606 con los 2000 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. Así coincide con el primer riego de auxilio del valle, a unos 40 días en siembras de principios de noviembre. Entre emergencia y espiga se muestran las etapas de hojas: V1 (1 hoja verdadera), V2–V3, V5–V7, V10 y V14. No traen °D propios: se reparten parejo entre emergencia y V10, una hoja nueva cada tantos grados día. Los riegos usan la misma regla para 6, 8 y 14 hojas. En la tira de etapas cada tramo lleva el nombre de la etapa en que está la planta.
 
 | Etapa | °D |
 |---|---|

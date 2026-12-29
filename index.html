@@ -641,9 +641,18 @@
       ...CULTIVOS.maiz.inifap,
       // emergencia a 90 °D: 5-6 días en siembras de principios de noviembre y 7-8 a finales,
       // como se ve en campo
-      etapas: CULTIVOS.maiz.inifap.etapas.map(e => e.clave === "VT" ? { ...e, gda: 780 }
-                                                : e.clave === "V10" ? { ...e, gda: 440 }
-                                                : e.clave === "VE" ? { ...e, gda: 90 } : e)
+      // Las hojas (V1, V2-V3, V5-V7, V14) no traen °D propios: se reparten parejo entre
+      // emergencia y 10 hojas, una hoja nueva cada tantos grados día (ver gdaHoja)
+      etapas: CULTIVOS.maiz.inifap.etapas.flatMap(e =>
+          e.clave === "VE"  ? [{ clave: "VE", nombre: "Emergencia", gda: 90, fija: true },
+                               { clave: "V1", nombre: "1 hoja verdadera", hoja: 1 },
+                               { clave: "V2–V3", nombre: "2 a 3 hojas", hoja: 2 },
+                               { clave: "V5–V7", nombre: "5 a 7 hojas", hoja: 5 }]
+        : e.clave === "V10" ? [{ clave: "V10", nombre: "10 hojas", gda: 440 },
+                               { clave: "V14", nombre: "14 hojas", hoja: 14 }]
+        : e.clave === "VT"  ? [{ ...e, gda: 780 }]
+        : [e]),
+      hojas: true
     }
   };
   const cultivoActual = () => CULTIVOS[$("preset").value] || CULTIVOS.dk4050;
@@ -690,11 +699,9 @@
     const claves = METAS_RIEGO[n];
     if (!claves) return null;
     const g = k => (etapas.find(e => e.clave === k) || {}).gda;
-    const ve = g("VE"), v10 = g("V10"), vt = g("VT");
-    const hoja = (v10 - ve) / 10;
     return claves.map(k => {
       const m = k.match(/^V(\d+)$/);
-      const gda = k === "V10" ? v10 : m ? Math.min(ve + hoja * +m[1], ve + (vt - ve) * 0.9) : g(k);
+      const gda = k === "V10" ? g("V10") : m ? gdaHoja(etapas, +m[1]) : g(k);
       return { clave: k, nombre: NOMBRE_META[k] || k, gda };
     });
   }
@@ -993,9 +1000,16 @@
   // escalan en proporción, que es lo mismo que hace el modelo al usar x = GDA/αo.
   // La emergencia depende de la temperatura y la humedad del suelo, no de lo largo que sea
   // el ciclo del híbrido: esa etapa ("fija") no se estira con los °D a madurez.
+  // °D en que sale la hoja n: parejo entre emergencia y 10 hojas, sin llegar a la espiga
+  function gdaHoja(etapas, n) {
+    const g = k => (etapas.find(e => e.clave === k) || {}).gda;
+    const ve = g("VE"), v10 = g("V10"), vt = g("VT");
+    return Math.min(ve + (v10 - ve) / 10 * n, ve + (vt - ve) * 0.9);
+  }
   function etapasEscaladas(cal, gdaMadurez) {
     const k = gdaMadurez / cal.gdaMadurez;
     const etapas = cal.etapas.map(e => ({ ...e, gda: e.fija ? e.gda : e.gda * k }));
+    etapas.forEach(e => { if (e.hoja) e.gda = gdaHoja(etapas, e.hoja); });
     // con una madurez muy corta, que una etapa fija no quede después de la siguiente
     for (let i = etapas.length - 2; i >= 0; i--) {
       if (etapas[i].gda >= etapas[i + 1].gda) etapas[i].gda = etapas[i + 1].gda * 0.5;
@@ -2258,14 +2272,15 @@
     const c0 = etapas.find(e => e.clave === cal.critico[0]).gda;
     const c1 = etapas.find(e => e.clave === cal.critico[1]).gda;
 
+    // cada tramo lleva el nombre de la etapa en que está la planta, desde que empieza hasta la siguiente
     const tramos = etapas.slice(0, -1).map((e, i) => {
       const x1 = x(e.gda), x2 = x(etapas[i + 1].gda);
       const tono = i % 2 ? "var(--lienzo)" : "var(--lienzo-2)";
-      const etiqueta = (x2 - x1) > 26
+      const etiqueta = (x2 - x1) > 22
         ? `<text x="${((x1 + x2) / 2).toFixed(1)}" y="${y0 + 17}" text-anchor="middle" font-size="10"
-                 fill="var(--tinta)" font-family="IBM Plex Mono, monospace">${etapas[i + 1].clave}</text>` : "";
+                 fill="var(--tinta)" font-family="IBM Plex Mono, monospace">${e.clave}</text>` : "";
       return `<rect x="${x1.toFixed(1)}" y="${y0}" width="${(x2 - x1).toFixed(1)}" height="${alto}" fill="${tono}"
-                    stroke="var(--linea)"><title>${etapas[i + 1].clave} · ${etapas[i + 1].nombre} a ${nf(etapas[i + 1].gda, 0)} °D</title></rect>${etiqueta}`;
+                    stroke="var(--linea)"><title>${e.clave} · ${e.nombre}: de ${nf(e.gda, 0)} a ${nf(etapas[i + 1].gda, 0)} °D</title></rect>${etiqueta}`;
     }).join("");
 
     const riegos = agua ? agua.eventos.filter(e => e.gda != null).map(e => {
