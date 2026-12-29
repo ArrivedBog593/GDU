@@ -635,6 +635,14 @@
   // del maíz por grados día (Abendroth et al., Iowa State, PMR 1009) cae cerca del 53 %; así
   // queda también donde se da el primer riego de auxilio en el valle (unos 40-45 días en
   // siembras de noviembre). La clave "dk4050" se conserva para no perder la opción guardada.
+  // Etapas del grano por los días después del jiloteo que dan Bayer y las guías de fenología
+  // (R2 ~12, R3 ~20, R4 26-30, R5 38-42 y madurez 50-60 días): con la tabla del INIFAP el
+  // grano masoso caía a los 131 días en la siembra del 3-nov-2025; así cae a los 119, donde
+  // se da el último riego de auxilio en el valle. Se reparten en proporción a los °D entre
+  // jiloteo y madurez, que no cambian.
+  const DIAS_TRAS_R1 = { R2: 12, R3: 20, R4: 28, R5: 40 };
+  const gdaR1 = CULTIVOS.maiz.inifap.etapas.find(e => e.clave === "R1").gda;
+  const gdaR6 = CULTIVOS.maiz.inifap.etapas.find(e => e.clave === "R6").gda;
   CULTIVOS.dk4050 = {
     ...CULTIVOS.maiz,
     inifap: {
@@ -651,6 +659,7 @@
         : e.clave === "V10" ? [{ clave: "V10", nombre: "10 hojas", gda: 440 },
                                { clave: "V14", nombre: "14 hojas", hoja: 14 }]
         : e.clave === "VT"  ? [{ ...e, gda: 780 }]
+        : DIAS_TRAS_R1[e.clave] ? [{ ...e, gda: gdaR1 + (gdaR6 - gdaR1) * DIAS_TRAS_R1[e.clave] / 55 }]
         : [e]),
       hojas: true
     }
@@ -686,7 +695,7 @@
     1: ["VT"],
     2: ["V10", "R1"],
     3: ["V10", "VT", "R4"],
-    4: ["V8", "V14", "R1", "R3"],
+    4: ["V8", "V14", "R1", "R4"],
     5: ["V6", "V10", "VT", "R2", "R4"],
     6: ["V6", "V10", "VT", "R2", "R3", "R4"]
   };
