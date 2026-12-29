@@ -35,10 +35,10 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 - Riegos ya aplicados: se anotan con fecha y lámina, el calendario se recalcula desde ahí y cada riego se califica (en buen punto, tarde, adelantado, lámina insuficiente).
 - Avisa cuál es el último riego del ciclo y si los riegos previstos no alcanzan.
 - **Cuándo regar**, a elegir:
-  - **Por etapa del cultivo** (de fábrica): cada riego de auxilio en su etapa, con la fecha que dan los grados día de la parcela. Con 3 riegos: 10 hojas (V10), floración (VT) y grano masoso (R4). Con 4: 8 hojas, 14 hojas, jiloteo (R1) y grano lechoso (R3), que es donde caen los riegos de cada 30 días en una siembra de principios de noviembre. Con 1, 2, 5 o 6 riegos hay su propio reparto. Cada tarjeta dice los días de sembrado y cómo va el suelo según el balance de agua, y la nota compara con la regla de regar cada 120/n días.
+  - **Por etapa del cultivo** (de fábrica): cada riego de auxilio en su etapa, con la fecha que dan los grados día de la parcela. Con 3 riegos: 10 hojas (V10), floración (VT) y grano masoso (R4). Con 4: 8 hojas, 14 hojas, jiloteo (R1) y grano masoso (R4), que es donde caen los riegos de cada 30 días en una siembra de principios de noviembre. Con 1, 2, 5 o 6 riegos hay su propio reparto. Cada tarjeta dice los días de sembrado y cómo va el suelo según el balance de agua, y la nota compara con la regla de regar cada 120/n días.
   - **Según el agua del suelo:** cada riego cuando el balance dice que el suelo llegó al punto de riego (lo de abajo).
 
-  En el ciclo 2025-26 (siembra del 3 de noviembre) los riegos por etapa caen a los 41, 80 y 131 días, casi la regla de 40, 80 y 120. En una siembra tardía, como la del 27 de noviembre, el frío los recorre: 57, 100 y 146 días.
+  En el ciclo 2025-26 (siembra del 3 de noviembre) los riegos por etapa caen a los 41, 80 y 122 días con 3 riegos, y a los 33, 57, 87 y 122 con 4: casi las reglas de 40-80-120 y 30-60-90-120. En una siembra tardía, como la del 27 de noviembre, el frío los recorre: 57, 100 y 138 días.
 - **Fecha del riego de presiembra** (opcional): entre ese riego y la siembra la capa de arriba se seca (evaporación de suelo desnudo, FAO-56: hasta unos 25 mm en suelo arcilloso, la mayor parte en la primera semana). Ese faltante se descuenta del agua del suelo conforme baja la raíz, así que adelanta el día en que el suelo pide agua.
 - **Riegos limitados** (en el modo según el agua del suelo): si los riegos permitidos (por ejemplo 3 de auxilio, aparte del de presiembra) no alcanzan para todo el ciclo, busca las fechas que dejan menos sed en las etapas que más pesan en el rendimiento (floración sobre todo) y dice cuántos días de sed quedan y en qué etapa.
 
@@ -164,7 +164,9 @@ Con la siembra y la cosecha reales de un ciclo pasado, la calculadora busca cuá
 
 ### Etapas fenológicas (°D acumulados, método INIFAP)
 
-En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (606 con los 2000 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. Así coincide con el primer riego de auxilio del valle, a unos 40 días en siembras de principios de noviembre. Las hojas intermedias que usan los riegos (6, 8 y 14 hojas) se reparten parejo entre emergencia y V10.
+En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (606 con los 2000 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. Así coincide con el primer riego de auxilio del valle, a unos 40 días en siembras de principios de noviembre. Entre emergencia y espiga se muestran las etapas de hojas: V1 (1 hoja verdadera), V2–V3, V5–V7, V10 y V14. No traen °D propios: se reparten parejo entre emergencia y V10, una hoja nueva cada tantos grados día. Los riegos usan la misma regla para 6, 8 y 14 hojas. En la tira de etapas cada tramo lleva el nombre de la etapa en que está la planta.
+
+Las etapas del grano (R2 a R5) del preajuste de maíz híbrido van por los días después del jiloteo que dan Bayer y las guías de fenología del maíz: R2 unos 12 días, R3 unos 20, R4 de 26 a 30, R5 de 38 a 42 y madurez de 50 a 60. Se reparten en proporción a los °D entre jiloteo y madurez (28 y 40 de 55 para R4 y R5). Con la tabla del INIFAP el grano masoso caía a los 131 días en la siembra del 3 de noviembre de 2025; así cae a los 122, cerca de los 120 días del último riego en el valle. Madurez y cosecha no cambian.
 
 | Etapa | °D |
 |---|---|
@@ -244,6 +246,7 @@ Requiere Java 17 o superior (por JUnit 6) y Gradle.
 
 - Ojeda-Bustamante, W., Sifuentes-Ibarra, E. y Unland, H. (2006). Programación integral del riego en maíz en el norte de Sinaloa, México. *Agrociencia*, 40(1), 13-25.
 - Sifuentes Ibarra, E. *IrriModel: programación integral y gestión del riego a través de internet*. Manual de usuario. INIFAP, Campo Experimental Valle del Fuerte.
+- Bayer Crop Science (2026). *How to determine corn growth stages*. cropscience.bayer.us.
 - Abendroth, L. J., Elmore, R. W., Boyer, M. J. y Marlay, S. K. (2011). *Corn growth and development*. PMR 1009, Iowa State University Extension.
 - Allen, R. G., Pereira, L. S., Raes, D. y Smith, M. (1998). *Crop evapotranspiration*. FAO Irrigation and Drainage Paper 56.
 - Datos meteorológicos: [Open-Meteo.com](https://open-meteo.com/), licencia CC BY 4.0.
