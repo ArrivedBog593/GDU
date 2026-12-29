@@ -101,6 +101,7 @@
   .campo.check label{margin:0;font-weight:400}
   #bloque-riego[hidden]{display:none}
   #bloque-guardado[hidden]{display:none}
+  #campo-fasiento[hidden],#campo-modoriego[hidden]{display:none}
 
   .aplicado{display:grid;grid-template-columns:1fr 62px 26px;gap:6px;margin-bottom:6px;align-items:center}
   .aplicado input{padding:6px 7px;font-size:12.5px}
@@ -396,9 +397,17 @@
               <input id="lamina" type="number" step="5" min="10" value="150">
             </div>
             <div class="campo">
-              <label for="nriegos">Riegos previstos</label>
+              <label for="nriegos">Riegos de auxilio <span class="hint">sin el de presiembra</span></label>
               <input id="nriegos" type="number" step="1" min="1" max="12" value="4">
             </div>
+          </div>
+          <div class="campo" id="campo-modoriego">
+            <label for="modoriego">Cuándo regar</label>
+            <select id="modoriego">
+              <option value="etapas" selected>Por etapa del cultivo</option>
+              <option value="suelo">Según el agua del suelo</option>
+            </select>
+            <span class="eco" id="eco-modoriego"></span>
           </div>
           <div class="campo">
             <label for="gasto">Gasto de riego <span class="hint">L/s (opcional)</span></label>
@@ -412,6 +421,11 @@
           <div class="campo check">
             <input type="checkbox" id="asiento" checked>
             <label for="asiento">Hubo riego de presiembra o asiento</label>
+          </div>
+          <div class="campo" id="campo-fasiento">
+            <label for="fasiento">Fecha del riego de presiembra <span class="hint">(opcional)</span></label>
+            <input id="fasiento" type="date">
+            <span class="eco">Lo que se seca la tierra entre ese riego y la siembra se descuenta del agua del suelo.</span>
           </div>
 
           <div class="campo">
@@ -595,7 +609,7 @@
                    { clave: "S",   nombre: "Siembra",              gda: 0 },
                    { clave: "VE",  nombre: "Emergencia",           gda: 109.4, fija: true,
                      despues: "desarrollo vegetativo" },
-                   { clave: "V10", nombre: "V10",                  gda: 576.1 },
+                   { clave: "V10", nombre: "V10",                  gda: 576.1, despues: "10 hojas o más" },
                    { clave: "VT",  nombre: "Flor masculina",       gda: 665.2 },
                    { clave: "R1",  nombre: "Jiloteo",              gda: 823.5 },
                    { clave: "R2",  nombre: "Grano acuoso",         gda: 978.6 },
@@ -616,8 +630,11 @@
   // DK-5024...): entre estos híbridos cambia el rendimiento, no el tiempo de siembra a cosecha.
   // Emergencia a los 5-7 días, floración cerca de los 90 y cosecha a los 180-200. Con la tabla
   // del INIFAP la espiga salía tres semanas antes que el jilote; en campo sale cerca de una
-  // semana antes, así que se mueve VT a 780 °D (escala 1451). La clave "dk4050" se conserva
-  // para no perder la opción guardada en los teléfonos.
+  // semana antes, así que se mueve VT a 780 °D (escala 1451). V10 (10 hojas) se pone en 440 °D:
+  // con la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo
+  // del maíz por grados día (Abendroth et al., Iowa State, PMR 1009) cae cerca del 53 %; así
+  // queda también donde se da el primer riego de auxilio en el valle (unos 40-45 días en
+  // siembras de noviembre). La clave "dk4050" se conserva para no perder la opción guardada.
   CULTIVOS.dk4050 = {
     ...CULTIVOS.maiz,
     inifap: {
@@ -625,6 +642,7 @@
       // emergencia a 90 °D: 5-6 días en siembras de principios de noviembre y 7-8 a finales,
       // como se ve en campo
       etapas: CULTIVOS.maiz.inifap.etapas.map(e => e.clave === "VT" ? { ...e, gda: 780 }
+                                                : e.clave === "V10" ? { ...e, gda: 440 }
                                                 : e.clave === "VE" ? { ...e, gda: 90 } : e)
     }
   };
@@ -651,6 +669,45 @@
     $("lamina").value = e.target.value.split(",")[1];
   });
   $("planear").addEventListener("change", e => { $("bloque-riego").hidden = !e.target.checked; });
+  $("asiento").addEventListener("change", () => { $("campo-fasiento").hidden = !$("asiento").checked; });
+
+  // Riegos por etapa: en qué etapa cae cada riego de auxilio según cuántos hay. Con 3:
+  // 10 hojas, floración y grano masoso; con 4, lo que da regar cada 30 días en el valle.
+  const METAS_RIEGO = {
+    1: ["VT"],
+    2: ["V10", "R1"],
+    3: ["V10", "VT", "R4"],
+    4: ["V8", "V14", "R1", "R3"],
+    5: ["V6", "V10", "VT", "R2", "R4"],
+    6: ["V6", "V10", "VT", "R2", "R3", "R4"]
+  };
+  const NOMBRE_META = { V6: "6 hojas", V8: "8 hojas", V10: "10 hojas", V14: "14 hojas, antes de la espiga",
+                        VT: "floración", R1: "jiloteo", R2: "grano acuoso", R3: "grano lechoso",
+                        R4: "grano masoso" };
+  // °D de cada meta; las hojas intermedias se reparten parejo entre emergencia y 10 hojas
+  // (una hoja nueva cada tantos grados día, como en las tablas de desarrollo del maíz)
+  function metasRiego(etapas, n) {
+    const claves = METAS_RIEGO[n];
+    if (!claves) return null;
+    const g = k => (etapas.find(e => e.clave === k) || {}).gda;
+    const ve = g("VE"), v10 = g("V10"), vt = g("VT");
+    const hoja = (v10 - ve) / 10;
+    return claves.map(k => {
+      const m = k.match(/^V(\d+)$/);
+      const gda = k === "V10" ? v10 : m ? Math.min(ve + hoja * +m[1], ve + (vt - ve) * 0.9) : g(k);
+      return { clave: k, nombre: NOMBRE_META[k] || k, gda };
+    });
+  }
+  function refrescarModoRiego() {
+    const n = Math.max(parseInt($("nriegos").value, 10) || 4, 1);
+    const claves = METAS_RIEGO[n];
+    $("eco-modoriego").textContent = $("modoriego").value === "suelo"
+      ? "Cada riego cuando el modelo dice que el suelo llegó al punto de riego; con pocos riegos, acomoda las fechas para cuidar la floración."
+      : claves ? `Con ${n} ${n === 1 ? "riego" : "riegos"}: ${claves.map(k => `${NOMBRE_META[k]} (${k})`).join(", ")}. Las fechas salen de los grados día, y el balance de agua dice cómo va el suelo en cada una.`
+      : `Con más de 6 riegos se acomodan según el agua del suelo.`;
+  }
+  $("modoriego").addEventListener("change", refrescarModoRiego);
+  $("nriegos").addEventListener("input", refrescarModoRiego);
 
   // la calibración local solo existe para maíz; en los demás cultivos se usa FAO-56
   function refrescarInifap() {
@@ -661,6 +718,8 @@
     $("campo-gdamad").hidden = !hay;
     $("campo-secado").hidden = !hay;
     $("campo-madreal").hidden = !hay;
+    $("campo-modoriego").hidden = !hay;
+    refrescarModoRiego();
   }
   $("preset").addEventListener("change", refrescarInifap);
   $("inifap").addEventListener("change", refrescarInifap);
@@ -703,7 +762,7 @@
   // guarda: siempre empieza en hoy. El ajuste local tampoco, porque es de una sola vez.
   const CLAVE = "gdu-calculadora-v1";
   const CAMPOS = ["nombre", "superficie", "lat", "lon", "inicio", "preset", "base", "tope", "objetivo",
-                  "gdamad", "secado", "suelo", "metodo", "lamina", "nriegos", "gasto"];
+                  "gdamad", "secado", "suelo", "metodo", "lamina", "nriegos", "modoriego", "fasiento", "gasto"];
   const CASILLAS = ["planear", "inifap", "asiento"];
 
   function guardarDatos() {
@@ -976,6 +1035,10 @@
   // sed en las etapas que más pesan en el rendimiento.
   function balanceHidrico(dias, p, riego) {
     const libre = simularBalance(dias, p, riego, null);
+    if (riego.modo === "etapas" && libre.etapas) {
+      const r = riegosPorEtapa(dias, p, riego, libre);
+      if (r) return r;
+    }
     if (!libre.faltaron || !libre.etapas) return libre;
 
     const ultimoReal = riego.aplicados.length ? riego.aplicados[riego.aplicados.length - 1].fecha : "";
@@ -1023,6 +1086,47 @@
     return repartido;
   }
 
+  // Cada riego de auxilio en su etapa (10 hojas, floración, grano masoso…), con la fecha
+  // que dan los grados día. Los riegos ya hechos cuentan como las primeras etapas. El
+  // balance de agua corre con esas fechas para decir cómo va el suelo en cada una.
+  function riegosPorEtapa(dias, p, riego, libre) {
+    const metas = metasRiego(libre.etapas, riego.n);
+    if (!metas) return null;
+    const gdaR6 = libre.etapas[libre.etapas.length - 1].gda;
+    const reales = riego.aplicados.filter(a => a.fecha >= dias[0].fecha && a.fecha <= dias[dias.length - 1].fecha);
+    let anterior = reales.length ? reales[reales.length - 1].fecha : null;
+    const plan = new Map();
+    for (const m of metas.slice(reales.length)) {
+      // primer día en que se llega a la etapa, al menos 7 días después del riego anterior
+      const d = dias.find(x => x.gda >= m.gda && (!anterior || diasEntre(anterior, x.fecha) >= 7) && x.gda < gdaR6);
+      if (!d) break;
+      plan.set(d.fecha, { ...m, tarde: d.gda > m.gda + 60 });
+      anterior = d.fecha;
+    }
+    const r = simularBalance(dias, p, riego, plan);
+    r.porEtapa = true;
+    r.metas = metas;
+    r.comparacion = libre.sed;
+    r.primeroSuelo = (libre.eventos.find(e => !e.hecho) || {}).fecha || null;
+    return r;
+  }
+
+  // Agua que se evapora de la capa de arriba entre el riego de presiembra y la siembra
+  // (evaporación de suelo desnudo en dos etapas, FAO-56 cap. 7): primero al ritmo de la
+  // evapotranspiración y luego más despacio, hasta secar la capa de unos 10-15 cm.
+  function secadoPresiembra(dias, desde, hasta, aguaSuelo) {
+    const REW = 0.05 * aguaSuelo, TEW = 0.14 * aguaSuelo;   // arcilloso: 9 y 25 mm
+    let De = 0, n = 0;
+    dias.forEach(d => {
+      if (d.fecha <= desde || d.fecha >= hasta) return;
+      n++;
+      De = Math.max(0, De - Math.max(0, (d.lluvia || 0) * 0.8 - 2));
+      const Kr = De <= REW ? 1 : Math.max(0, (TEW - De) / (TEW - REW));
+      De = Math.min(De + Kr * (d.et0 != null ? d.et0 : 3), TEW);
+    });
+    return { mm: De, dias: diasEntre(desde, hasta), conDatos: n };
+  }
+
   function simularBalance(dias, p, riego, plan) {
     const c = riego.cultivo;
     const zrIni = 0.25;
@@ -1064,6 +1168,10 @@
     const fueraDeRango = riego.aplicados.filter(a => a.fecha < dias[0].fecha || a.fecha > dias[dias.length - 1].fecha);
 
     let Dr = riego.asiento ? 0 : riego.aguaSuelo * zrIni * 0.5;
+    // lo que se secó la capa de arriba antes de sembrar: cuenta conforme la raíz la ocupa
+    const secado0 = riego.asiento && riego.secadoPresiembra ? riego.secadoPresiembra.mm : 0;
+    let secadoContado = 0;
+    const porEtapa = plan instanceof Map;
     const serie = [];
     const eventos = [];
     let pendiente = null;        // ventana abierta, esperando el día de riego
@@ -1087,6 +1195,10 @@
         zr = Math.min(zrIni + (c.zr - zrIni) * Math.min(avance / 0.45, 1), c.zr);
       }
       const TAW = riego.aguaSuelo * zr;
+      if (secado0 > secadoContado) {
+        const toca = secado0 * Math.min(1, zr / 0.30);
+        if (toca > secadoContado) { Dr += toca - secadoContado; secadoContado = toca; }
+      }
       const et0 = d.et0 != null ? d.et0 : et0Respaldo;
       const etc = kc * et0;
       const estimado = !!(d.proyectado || d.et0Estimada);
@@ -1135,7 +1247,10 @@
           numero:   eventos.length + 1,
           fecha:    d.fecha,
           hecho:    !!real,
-          bruta:    real ? real.lamina : Math.min(Dr, laminaNeta, TAW) / riego.eficiencia,
+          // por etapa se echa la lámina completa, como en el riego rodado; el suelo guarda lo que cabe
+          bruta:    real ? real.lamina : porEtapa ? riego.lamina : Math.min(Dr, laminaNeta, TAW) / riego.eficiencia,
+          meta:     !real && porEtapa ? plan.get(d.fecha) : null,
+          diasSiembra: diasEntre(dias[0].fecha, d.fecha),
           requerida: Dr,
           gda:      d.gda,
           etapa:    etapas && d.gda != null ? etapaEn(etapas, d.gda).actual : null,
@@ -1146,7 +1261,7 @@
                          : [ (pendiente && pendiente.desde) || d.fecha, restarDias(d.fecha, 10) ].sort().pop(),
           hasta:    real ? d.fecha : plan ? sumarDias(d.fecha, 3)
                          : sumarDias(d.fecha, Math.min(10, Math.max(1, Math.round(RAW * 0.2 / Math.max(etc, 1))))),
-          acomodado: !real && !!plan,
+          acomodado: !real && !!plan && !porEtapa,
           agotado:  Dr,
           raw:      RAW,
           taw:      TAW,
@@ -1179,6 +1294,7 @@
              calibrada: !!cal, gdaTotal: dias[dias.length - 1].gda ?? null, etapas,
              llegaMadurez: dias[dias.length - 1].gda != null && dias[dias.length - 1].gda >= gdaR6,
              gdaMadurez: riego.gdaMadurez, perdida, sed, n: riego.n, laminaMax: riego.lamina,
+             secadoPresiembra: secado0 ? riego.secadoPresiembra : null,
              hechos: eventos.filter(e => e.hecho).length };
   }
 
@@ -1199,6 +1315,8 @@
   refrescarEco("lon", false);
   refrescarInifap();
   $("bloque-riego").hidden = !$("planear").checked;
+  $("campo-fasiento").hidden = !$("asiento").checked;
+  refrescarModoRiego();
 
   // ---------- envío ----------
   let ultimos = null;
@@ -1224,10 +1342,16 @@
         gasto:      parseFloat($("gasto").value) || null,
         n:          Math.max(parseInt($("nriegos").value, 10) || 4, 1),
         asiento:    $("asiento").checked,
+        fechaAsiento: $("asiento").checked ? $("fasiento").value : "",
+        modo:       $("modoriego").value,
         aplicados:  []
       }
     };
   }
+
+  // la fecha de presiembra sirve si cae antes de la siembra y no muy atrás
+  const presiembraValida = (fecha, inicio) => !!fecha && fecha < inicio && diasEntre(fecha, inicio) <= 120;
+  const inicioClima = (inicio, fecha) => presiembraValida(fecha, inicio) ? fecha : inicio;
 
   // Ciclo completo de una parcela con su clima real ya bajado. Los promedios de años
   // anteriores se piden solo si hacen falta (obtenerNormales devuelve un Map o null).
@@ -1303,7 +1427,11 @@
     let agua = null;
     if (op.planear) {
       paso("Calculando riegos…");
-      agua = balanceHidrico(dias, p, { ...op.riego, gdaMadurez: gdamadDe(ajuste) });
+      const fa = op.riego.asiento ? op.riego.fechaAsiento : "";
+      let secadoP = null;
+      if (presiembraValida(fa, p.inicio)) secadoP = secadoPresiembra(reales, fa, p.inicio, op.riego.aguaSuelo);
+      else if (fa) avisos.push(`La fecha de presiembra (${fechaLarga(fa)}) debe ser antes de la siembra y no más de 120 días antes; no se tomó en cuenta.`);
+      agua = balanceHidrico(dias, p, { ...op.riego, gdaMadurez: gdamadDe(ajuste), secadoPresiembra: secadoP });
     }
     return { p, dias, agua, ajuste, corte, avisos, secado };
   }
@@ -1336,7 +1464,7 @@
     try {
       const op = opcionesFormulario();
       op.riego.aplicados = leerAplicados();
-      const { dias: reales, fallas } = await traerClima(p.lat, p.lon, p.inicio, p.fin);
+      const { dias: reales, fallas } = await traerClima(p.lat, p.lon, inicioClima(p.inicio, op.riego.fechaAsiento), p.fin);
       const r = await calcularCiclo(p, op, reales,
         horizonte => traerNormales(p.lat, p.lon, p.inicio, horizonte),
         { fecha: $("madreal").value, tipo: $("madtipo").value },
@@ -1501,13 +1629,17 @@
       });
       const ha = parseFloat(String(celda(idx("ha"))).replace(",", "."));
       const nr = parseInt(celda(idx("nriegos")), 10);
-      const tAs = normal(celda(idx("asiento")));
+      const vAs = celda(idx("asiento"));
+      const tAs = normal(vAs);
+      const fAs = typeof vAs === "number" || /\d/.test(tAs) ? leerFecha(vAs, base1904) : "";
+      if (fAs === null) errores.push(`Fila ${fila} (${nombre}): no se entiende la fecha de presiembra «${texto(vAs)}»; no se tomó en cuenta.`);
       lotes.push({
         fila, parcela: nombre, parte: texto(celda(idx("parte"))),
         ha: ha > 0 ? ha : null, lat: sinCoords ? null : lat, lon: sinCoords ? null : lon, inicio,
         riegos: riegos.sort((a, b) => a.fecha.localeCompare(b.fecha)),
         nriegos: nr > 0 && nr <= 12 ? nr : null,
-        asiento: /^(no|n|0|false|falso)$/.test(tAs) ? false : /^(si|s|x|1|true|verdadero)$/.test(tAs) ? true : null
+        asiento: fAs ? true : /^(no|n|0|false|falso)$/.test(tAs) ? false : /^(si|s|x|1|true|verdadero)$/.test(tAs) ? true : null,
+        fasiento: fAs || ""
       });
     }
 
@@ -1658,11 +1790,11 @@
       const a = hoy.getFullYear() - (hoy.getMonth() < 6 ? 1 : 0);   // la siembra de este ciclo otoño-invierno
       descargarLibro(X, [
         ["Parcelas", [
-          ["Parcela", "Parte", "Hectáreas", "Latitud", "Longitud", "Siembra", "Riego 1", "Riego 2", "Riego 3", "Riego 4"],
-          ["Parcela norte", "A", 6, `25°47'26.9"N`, `108°59'46.7"O`, celdaFecha(`${a}-11-10`), celdaFecha(`${a}-12-28`), "", "", ""],
-          ["Parcela norte", "B", 2, "", "", celdaFecha(`${a}-11-16`), "", "", "", ""],
-          ["El canal", "", 8, 25.8312, -109.0544, celdaFecha(`${a}-11-05`), "", "", "", ""]
-        ], [18, 7, 10, 14, 15, 12, 12, 12, 12, 12]],
+          ["Parcela", "Parte", "Hectáreas", "Latitud", "Longitud", "Presiembra", "Siembra", "Riego 1", "Riego 2", "Riego 3", "Riego 4"],
+          ["Parcela norte", "A", 6, `25°47'26.9"N`, `108°59'46.7"O`, celdaFecha(`${a}-11-01`), celdaFecha(`${a}-11-10`), celdaFecha(`${a}-12-20`), "", "", ""],
+          ["Parcela norte", "B", 2, "", "", celdaFecha(`${a}-11-01`), celdaFecha(`${a}-11-16`), "", "", "", ""],
+          ["El canal", "", 8, 25.8312, -109.0544, "", celdaFecha(`${a}-11-05`), "", "", "", ""]
+        ], [18, 7, 10, 14, 15, 12, 12, 12, 12, 12, 12]],
         ["Instrucciones", [
           ["Cómo llenar la hoja Parcelas"],
           ["Una fila por cada parte sembrada. Si una parcela se sembró en dos tandas, pon dos filas con el mismo nombre."],
@@ -1670,7 +1802,8 @@
           ["Latitud y longitud: 25.7908 y -108.9963, o 25°47'26.9\"N y 108°59'46.7\"O. Si una parte no trae, usa las de otra fila de la misma parcela."],
           ["Siembra y riegos: fecha de Excel o texto día/mes/año (10/11/2026). Los riegos son los de auxilio ya hechos; el de presiembra no se anota."],
           ["Se pueden agregar más columnas Riego 5, Riego 6… Las columnas que no se reconocen (notas, semilla) se ignoran."],
-          ["Opcionales: «Riegos previstos» (si una parcela tiene un número distinto al de la página), «Lámina 1», «Lámina 2»… en mm, y «Presiembra» (sí/no)."],
+          ["Presiembra: fecha del riego de presiembra o asiento (opcional). Lo que se seca la tierra hasta la siembra se descuenta del agua del suelo. También acepta sí o no."],
+          ["Opcionales: «Riegos previstos» (si una parcela tiene un número distinto al de la página) y «Lámina 1», «Lámina 2»… en mm."],
           ["La fecha final, el cultivo, el suelo, el método y la lámina se toman de la página y valen para todas."],
           ["Las filas de ejemplo se pueden borrar o reemplazar."]
         ], [110]]
@@ -1698,7 +1831,7 @@
 
     const grupos = agrupar(lotes);
     const puntos = grupos.map(g => ({ lat: g.lat, lon: g.lon }));
-    const inicioMin = lotes.map(l => l.inicio).sort()[0];
+    const inicioMin = lotes.map(l => inicioClima(l.inicio, l.fasiento)).sort()[0];
     const inicioMax = lotes.map(l => l.inicio).sort().pop();
 
     const btn = $("btn-lotes"), btn1 = $("btn-calcular");
@@ -1723,9 +1856,10 @@
           superficie: l.ha,
           n: l.nriegos || op0.riego.n,
           asiento: l.asiento ?? op0.riego.asiento,
+          fechaAsiento: l.fasiento || "",   // la fecha del formulario es de una sola parcela
           aplicados: l.riegos.filter(r => r.fecha <= fin).map(r => ({ fecha: r.fecha, lamina: r.lamina || op0.riego.lamina })) } };
         try {
-          const reales = climas[l.grupo].dias.filter(d => d.fecha >= l.inicio);
+          const reales = climas[l.grupo].dias.filter(d => d.fecha >= inicioClima(l.inicio, l.fasiento));
           const r = await calcularCiclo(p, op, reales, async () => (await normalesDe())[l.grupo], null);
           r.etapas = calcularEtapas(r.dias, r.agua ? r.agua.gdaMadurez : op.gdamad, r.corte, r.secado);
           r.lote = l;
@@ -1777,8 +1911,8 @@
                        a.eventos.length ? "" : "el suelo aún no llega al punto de riego"];
     const d = diasEntre(r.corte, prox.fecha);
     return [`${prox.fecha <= r.corte ? "Ya tocaba · " : ""}${prox.estimado ? "≈ " : ""}${fechaCorta(prox.fecha)}`,
-            prox.fecha <= r.corte ? `riego ${prox.numero}, hace ${-d} ${-d === 1 ? "día" : "días"}`
-                                  : `riego ${prox.numero}, en ${d} ${d === 1 ? "día" : "días"}`];
+            `riego ${prox.numero}${prox.meta ? ` · ${prox.meta.nombre}` : ""}, ` +
+            (prox.fecha <= r.corte ? `hace ${-d} ${-d === 1 ? "día" : "días"}` : `en ${d} ${d === 1 ? "día" : "días"}`)];
   }
 
   function pintarResumen() {
@@ -2206,6 +2340,17 @@
              + (e.tarde  ? " Se pasó del punto de riego: el cultivo alcanzó a sentir la seca."
              :  e.pronto ? " Se adelantó al punto de riego; parte del agua se fue abajo de la raíz." : " Cayó en buen punto.")
              + (e.insuficiente ? " La lámina no alcanzó a llenar el perfil, así que el siguiente riego se adelanta." : "");
+      } else if (e.meta) {
+        const pct = nf((e.agotado / e.taw) * 100, 0);
+        nota = (dias_ === 0 ? "Hoy. " : dias_ > 0 ? `En ${dias_} días. ` : "")
+             + `Riego de ${e.meta.nombre}: ${nf(e.bruta, 0)} mm brutos. `
+             + (e.agotado < e.raw * 0.5
+                 ? `Según el balance de agua el suelo todavía va al ${pct} % de agotamiento: guarda ${nf(e.neta, 0)} mm y el resto se va abajo de la raíz.`
+                 : e.agotado > e.raw
+                 ? `Según el balance de agua el suelo ya pasó el punto de riego (${pct} % de agotamiento): la planta llega con sed.`
+                 : `Suelo al ${pct} % de agotamiento: buen momento también según el balance de agua.`)
+             + (e.insuficiente ? " La lámina no alcanza a llenar el perfil." : "")
+             + (e.meta.tarde ? " Se recorrió para dejar al menos 7 días después del riego anterior." : "");
       } else {
         nota = (dias_ === 0 ? "Hoy. " : dias_ > 0 ? `En ${dias_} días. ` : "")
              + `Suelo al ${nf((e.agotado / e.taw) * 100, 0)} % de agotamiento. `
@@ -2217,8 +2362,11 @@
              + (e.acomodado ? " Fecha acomodada para que el agua alcance a la floración y al llenado del grano." : "")
              + (e === ultimoSugerido && !agua.faltaron ? " Con este riego el suelo alcanza a llevar el cultivo hasta madurez." : "");
       }
-      const etapaTxt = e.etapa
-        ? `<div class="etapa">${e.etapa.clave}${(e.etapa.despues || e.etapa.nombre) !== e.etapa.clave ? " · " + (e.etapa.despues || e.etapa.nombre) : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>` : "";
+      const etapaTxt = e.meta
+        ? `<div class="etapa">${e.meta.clave} · ${e.meta.nombre} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
+        : e.etapa
+        ? `<div class="etapa">${e.etapa.clave}${(e.etapa.despues || e.etapa.nombre) !== e.etapa.clave ? " · " + (e.etapa.despues || e.etapa.nombre) : ""} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
+        : `<div class="etapa">${e.diasSiembra} días de sembrado</div>`;
       const vol = volumenTexto(e.bruta, agua);
 
       return `
@@ -2246,7 +2394,23 @@
           : `<div class="riegos">${tarjetas}</div>`}
         ${agua.fueraDeRango.length ? `<p class="nota-metodo"><strong>Nota:</strong> ${agua.fueraDeRango.length} riego(s) anotado(s) quedan fuera del periodo analizado y no se tomaron en cuenta.</p>` : ""}
         ${agua.hechos ? `<p class="nota-metodo">Se tomaron como ciertos los ${agua.hechos} riego(s) que anotaste; de la última fecha en adelante el calendario se recalculó con el agua que quedó en el suelo.</p>` : ""}
-        ${agua.faltaron && agua.sed && agua.etapas ? `<p class="nota-metodo"><strong>Riegos limitados:</strong> con ${agua.n} riegos de auxilio de hasta ${agua.laminaMax} mm
+        ${agua.secadoPresiembra ? `<p class="nota-metodo"><strong>Presiembra:</strong> ${agua.secadoPresiembra.dias} días entre el riego de presiembra y la siembra;
+          en ese tiempo se secaron unos ${nf(agua.secadoPresiembra.mm, 0)} mm de la capa de arriba, que se descuentan del agua del suelo conforme baja la raíz.</p>` : ""}
+        ${agua.porEtapa ? `<p class="nota-metodo"><strong>Riegos por etapa:</strong> ${agua.metas.map(m => `${m.nombre} (${m.clave})`).join(", ")}.
+          Las fechas salen de los grados día de esta parcela: en un invierno frío se recorren solas.
+          ${(() => {   // la regla de días del valle: el último riego a los 120 días, repartidos parejo
+            const k = Math.round(120 / agua.n);
+            const fechas = Array.from({ length: agua.n }, (_, i) => sumarDias(dias[0].fecha, k * (i + 1)));
+            return `Con la regla de regar cada ${k} días serían el ${fechas.map(fechaCorta).join(", ")}.`;
+          })()}
+          ${agua.sed.total
+            ? `Según el balance de agua, el suelo pasaría unos ${agua.sed.total} días abajo del punto de riego antes de madurez: ${textoSed(agua.sed)}.`
+            : `Según el balance de agua, con estas fechas el suelo no se seca antes de madurez.`}
+          ${agua.faltaron ? " Después del último riego el suelo se seca antes de madurez; con un riego más se evitaría." : ""}
+          ${!agua.primeroSuelo ? ""
+            : agua.primeroSuelo <= hoyISO ? `Solo por la humedad del suelo, el balance dice que el suelo llegó al punto de riego desde el ${fechaLarga(agua.primeroSuelo)}.`
+            : `Si se regara solo por la humedad del suelo, el siguiente riego tocaría el ${fechaLarga(agua.primeroSuelo)}.`}</p>`
+        : agua.faltaron && agua.sed && agua.etapas ? `<p class="nota-metodo"><strong>Riegos limitados:</strong> con ${agua.n} riegos de auxilio de hasta ${agua.laminaMax} mm
           el agua no alcanza para tener el suelo húmedo hasta la madurez: el cultivo pasaría unos ${agua.sed.total} días con sed,
           ${textoSed(agua.sed)}.
           ${agua.repartido
@@ -2401,7 +2565,7 @@
       ...(agua ? [["Riegos sugeridos", agua.eventos.map(e => `${e.numero}: ${e.fecha}`).join(" | ")],
                   ["Lamina neta maxima por riego (mm)", agua.laminaNeta.toFixed(0)],
                   ...agua.eventos.map(e => [`Riego ${e.numero} ${e.hecho ? "(aplicado)" : "(sugerido)"}`,
-                    `${e.fecha} | ${e.etapa ? e.etapa.clave : ""}${e.critico ? " critico" : ""} | ` +
+                    `${e.fecha} | ${e.diasSiembra} dias | ${e.meta ? e.meta.clave + " " + e.meta.nombre : e.etapa ? e.etapa.clave : ""}${e.critico ? " critico" : ""} | ` +
                     `${e.bruta.toFixed(0)} mm brutos | ${volumenTexto(e.bruta, agua)}`]),
                   ["Consumo del cultivo (mm)", agua.etcTotal.toFixed(0)],
                   ["Lluvia del periodo (mm)", agua.lluviaTotal.toFixed(0)]] : []),
