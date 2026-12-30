@@ -406,7 +406,7 @@
           <div class="campo" id="campo-modoriego">
             <label for="modoriego">Cuándo regar</label>
             <select id="modoriego">
-              <option value="valle" selected>Regla del valle, ajustada por GDU</option>
+              <option value="valle" selected>Práctica del valle + grados día</option>
               <option value="inifap">Calendario del INIFAP</option>
               <option value="etapas">Por etapa: 10 hojas, floración, grano masoso</option>
               <option value="suelo">Según el agua del suelo</option>
@@ -765,7 +765,7 @@
       acum[i] = g;
     }
     return Array.from({ length: n }, (_, k) => ({
-      clave: "", nombre: `regla de ${cada} días`, regla: cada * (k + 1),
+      clave: "", nombre: `cada ${cada} días`, regla: cada * (k + 1),
       gda: conGdu ? acum[cada * (k + 1)] : null, dia: conGdu ? null : cada * (k + 1)
     }));
   }
@@ -778,7 +778,7 @@
     const claves = METAS_RIEGO[n];
     const cada = Math.round(ULTIMO_RIEGO_DIAS / n);
     $("eco-modoriego").textContent = modo === "valle"
-      ? `Un riego cada ${cada} días hasta los ${ULTIMO_RIEGO_DIAS} (${Array.from({ length: n }, (_, k) => cada * (k + 1)).join(", ")}), y de ahí a madurez ya no se riega. Cada fecha se ajusta a la mitad con los grados día: si el invierno viene frío o la siembra fue tarde, se recorre un poco; si viene caliente, se adelanta un poco.`
+      ? `Como se suele regar en el valle: cada ${cada} días hasta los ${ULTIMO_RIEGO_DIAS} (${Array.from({ length: n }, (_, k) => cada * (k + 1)).join(", ")}), y de ahí a madurez ya no se riega. Cada fecha queda a la mitad entre esa práctica y lo que dicen los grados día: con frío o siembra tardía se recorre un poco; con calor se adelanta un poco.`
       : modo === "suelo"
       ? "Cada riego cuando el modelo dice que el suelo llegó al punto de riego; con pocos riegos, acomoda las fechas para cuidar la floración."
       : tabla ? `Con ${n} riegos, el reparto que publicó el INIFAP para el valle (Ojeda-Bustamante et al., 2006): ${tabla.map(t => `${t.nombre} (${t.clave})`).join(", ")}. Las fechas salen de los grados día.`
@@ -2492,7 +2492,7 @@
         const pct = nf((e.agotado / e.taw) * 100, 0);
         nota = (dias_ === 0 ? "Hoy. " : dias_ > 0 ? `En ${dias_} días. ` : "")
              + (e.meta.regla
-                 ? `Riego de los ${e.meta.regla} días${e.meta.diasGdu != null ? ` (solo por grados día serían ${e.meta.diasGdu}; se toma la mitad)` : ""}: ${nf(e.bruta, 0)} mm brutos. `
+                 ? `Riego que en la práctica se da a los ${e.meta.regla} días${e.meta.diasGdu != null ? `; solo por grados día serían ${e.meta.diasGdu}, y se toma el punto medio` : ""}: ${nf(e.bruta, 0)} mm brutos. `
                  : `Riego de ${e.meta.nombre}: ${nf(e.bruta, 0)} mm brutos. `)
              + (e.agotado < e.raw * 0.5
                  ? `Según el balance de agua el suelo todavía va al ${pct} % de agotamiento: guarda ${nf(e.neta, 0)} mm y el resto se va abajo de la raíz.`
@@ -2513,7 +2513,7 @@
              + (e === ultimoSugerido && !agua.faltaron ? " Con este riego el suelo alcanza a llevar el cultivo hasta madurez." : "");
       }
       const etapaTxt = e.meta && e.meta.regla
-        ? `<div class="etapa">${e.diasSiembra} días de sembrado (regla: ${e.meta.regla})${e.etapa ? ` · ${e.etapa.clave} · ${e.etapa.nombre}` : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
+        ? `<div class="etapa">${e.diasSiembra} días de sembrado (en la práctica: ${e.meta.regla})${e.etapa ? ` · ${e.etapa.clave} · ${e.etapa.nombre}` : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : e.meta
         ? `<div class="etapa">${e.meta.clave} · ${e.meta.nombre} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : e.etapa
@@ -2548,11 +2548,11 @@
         ${agua.hechos ? `<p class="nota-metodo">Se tomaron como ciertos los ${agua.hechos} riego(s) que anotaste; de la última fecha en adelante el calendario se recalculó con el agua que quedó en el suelo.</p>` : ""}
         ${agua.secadoPresiembra ? `<p class="nota-metodo"><strong>Presiembra:</strong> ${agua.secadoPresiembra.dias} días entre el riego de presiembra y la siembra;
           en ese tiempo se secaron unos ${nf(agua.secadoPresiembra.mm, 0)} mm de la capa de arriba, que se descuentan del agua del suelo conforme baja la raíz.</p>` : ""}
-        ${agua.porEtapa ? `<p class="nota-metodo"><strong>${agua.deValle ? "Regla del valle" : agua.deInifap ? "Calendario del INIFAP" : "Riegos por etapa"}:</strong>
+        ${agua.porEtapa ? `<p class="nota-metodo"><strong>${agua.deValle ? "Práctica del valle + grados día" : agua.deInifap ? "Calendario del INIFAP" : "Riegos por etapa"}:</strong>
           ${agua.deValle
-            ? `un riego cada ${agua.metas[0].regla} días hasta los ${agua.metas.at(-1).regla}, y de ahí a madurez ya no se riega.
+            ? `como se suele regar en el valle, un riego cada ${agua.metas[0].regla} días hasta los ${agua.metas.at(-1).regla}, y de ahí a madurez ya no se riega.
                ${agua.metas[0].gda != null
-                 ? `Cada fecha va a la mitad entre la regla de días y los grados día: lo que una siembra del 10 de noviembre junta a los ${agua.metas.map(m => m.regla).join(", ")} días en un año normal (${agua.metas.map(m => nf(m.gda, 0)).join(", ")} °D, promedio de los últimos años). Con frío o siembra tardía se recorren un poco; con calor se adelantan un poco.`
+                 ? `Cada fecha va a la mitad entre esa práctica y los grados día: lo que una siembra del 10 de noviembre junta a los ${agua.metas.map(m => m.regla).join(", ")} días en un año normal (${agua.metas.map(m => nf(m.gda, 0)).join(", ")} °D, promedio de los últimos años). Con frío o siembra tardía se recorren un poco; con calor se adelantan un poco.`
                  : `Sin clima de años anteriores para esta fecha de siembra, se cuentan días.`}`
             : `${agua.metas.map(m => `${m.nombre} (${m.clave})`).join(", ")}${agua.deInifap ? ", el reparto por gravedad que recomienda para suelos franco-arcillosos del Valle del Fuerte (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 2006)" : ""}.
           Las fechas salen de los grados día de esta parcela: en un invierno frío se recorren solas.`}
@@ -2561,7 +2561,7 @@
             const fechas = Array.from({ length: agua.n }, (_, i) => sumarDias(dias[0].fecha, k * (i + 1)));
             return agua.deValle
               ? `Contando solo días serían el ${fechas.map(fechaCorta).join(", ")}.`
-              : `Con la regla de regar cada ${k} días serían el ${fechas.map(fechaCorta).join(", ")}.`;
+              : `Regando cada ${k} días, como se suele hacer en el valle, serían el ${fechas.map(fechaCorta).join(", ")}.`;
           })()}
           ${agua.sed.total
             ? `Según el balance de agua, el suelo pasaría unos ${agua.sed.total} días abajo del punto de riego antes de madurez: ${textoSed(agua.sed)}.`
