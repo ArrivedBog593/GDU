@@ -342,12 +342,12 @@
         </div>
         <div class="campo" id="campo-objetivo">
           <label for="objetivo">GDU a madurez fisiológica <span class="hint">capa negra, en °C — de una ficha en °F, divide entre 1.8</span></label>
-          <input id="objetivo" type="number" step="1" value="2115" placeholder="Déjalo vacío para omitir">
+          <input id="objetivo" type="number" step="1" value="2015" placeholder="Déjalo vacío para omitir">
         </div>
         <div class="campo" id="campo-gdamad">
           <label for="gdamad">Madurez fisiológica para etapas y riegos <span class="hint">°D INIFAP</span></label>
-          <input id="gdamad" type="number" step="10" min="200" value="2230">
-          <span class="eco">2230 = maíz blanco calibrado con la cosecha real del Valle del Fuerte y el clima de Open-Meteo (el INIFAP publicó 1451 con estaciones de campo). Es la capa negra, no la cosecha.</span>
+          <input id="gdamad" type="number" step="10" min="200" value="2080">
+          <span class="eco">2080 = maíz blanco calibrado con cuatro cosechas del Valle del Fuerte y el clima de Open-Meteo (el INIFAP publicó 1451 con estaciones de campo). Es la capa negra, no la cosecha: se cosecha unas 2 a 3 semanas después.</span>
           <span class="eco" id="eco-gdamad"></span>
         </div>
         <div class="campo" id="campo-secado">
@@ -593,13 +593,14 @@
   // kc: coeficientes FAO-56 (inicial, media, final) · zr: profundidad de raíz (m)
   // p: fracción de agua aprovechable que se puede agotar sin estresar al cultivo
   const CULTIVOS = {
-    // Valores de fábrica calibrados con el ciclo 2025-26 en el Valle del Fuerte: siembra el
-    // 3-nov-2025 y cosecha desde el 1-may-2026, cuando el clima de Open-Meteo lleva 2525 °D.
-    // En el artículo del INIFAP la cosecha llega a 1641 °D y la madurez a 1451 (13 % antes),
-    // así que la madurez fisiológica queda en 2525 × 1451/1641 ≈ 2230 °D (14-abr-2026) y
-    // 2115 GDU del método de la gráfica. Antes se suponían 30 días fijos de secado, que la
-    // adelantaban al 1-abr (2000 °D).
-    maiz:    { base: 10,   tope: 30, objetivo: 2115, madurez: 2230, kc: [0.30, 1.20, 0.50], zr: 1.00, p: 0.55,
+    // Valores de fábrica calibrados con cuatro ciclos del Valle del Fuerte con el clima de
+    // Open-Meteo: lo normal (siembra a principios de noviembre, cosecha a mediados o finales
+    // de mayo) en 2022-23, 2023-24 y 2024-25, y la cosecha real del 2025-26 (siembra 3-nov,
+    // cosecha desde el 1-may, un invierno 2-3 °C más caliente). El valor que mejor cuadra con
+    // los cuatro es cosecha a 2350 °D (errores de +8, +2, 0 y -9 días). Con la proporción del
+    // INIFAP (madurez 1451 de cada 1641 °D a cosecha), la madurez fisiológica queda en 2080 °D
+    // y 2015 GDU del método de la gráfica.
+    maiz:    { base: 10,   tope: 30, objetivo: 2015, madurez: 2080, kc: [0.30, 1.20, 0.50], zr: 1.00, p: 0.55,
                // Modelo de programación integral calibrado para maíz en el Valle del Fuerte
                // (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 40:13-25, 2006), el mismo
                // que usa IrriModel del CEVAF-INIFAP en Juan José Ríos.
@@ -744,13 +745,13 @@
   // Regla del valle: un riego de auxilio cada 120/n días hasta los 120 (cada 40 con 3,
   // cada 30 con 4), y de ahí a madurez ya no se riega. Para que cuente el clima sin que un
   // invierno muy caliente o muy frío la mueva de más, cada riego va a la mitad entre la fecha
-  // por días y la fecha en que la parcela junta los °D que una siembra del 10 de noviembre
+  // por días y la fecha en que la parcela junta los °D que una siembra del 5 de noviembre
   // junta en esos días en un año normal (promedio de los últimos años en la misma parcela).
   const ULTIMO_RIEGO_DIAS = 120;
   const siembraReferencia = inicio => {
     const [a, m] = inicio.split("-").map(Number);
-    if (m >= 9) return `${a}-11-10`;
-    if (m <= 1) return `${a - 1}-11-10`;
+    if (m >= 9) return `${a}-11-05`;
+    if (m <= 1) return `${a - 1}-11-05`;
     return null;   // fuera de otoño-invierno no hay referencia: se usan días
   };
   function metasValle(n, inicio, normales, tcmin, tcmax) {
@@ -845,10 +846,12 @@
   const CAMPOS = ["nombre", "superficie", "lat", "lon", "inicio", "preset", "base", "tope", "objetivo",
                   "gdamad", "secado", "suelo", "metodo", "lamina", "nriegos", "modoriego", "fasiento", "gasto"];
   const CASILLAS = ["planear", "inifap", "asiento"];
-  // v2: madurez recalibrada con el INIFAP. Los valores de fábrica de antes que se quedaron
-  // guardados sin cambiar se sueltan, para que entren los nuevos.
-  const VERSION_DATOS = 2;
-  const FABRICA_V1 = { gdamad: "2000", objetivo: "1915", secado: "30", lamina: "150", suelo: "180", modoriego: "etapas" };
+  // v2: madurez recalibrada con el INIFAP; v3: con cuatro ciclos. Los valores de fábrica de
+  // antes que se quedaron guardados sin cambiar se sueltan, para que entren los nuevos.
+  const VERSION_DATOS = 3;
+  // valores de fábrica de versiones anteriores, por campo
+  const FABRICA_VIEJA = { gdamad: ["2000", "2230"], objetivo: ["1915", "2115"], secado: ["30"], lamina: ["150"],
+                          suelo: ["180"], modoriego: ["etapas", "inifap"] };
 
   function guardarDatos() {
     try {
@@ -871,7 +874,7 @@
     CAMPOS.forEach(id => {
       const v = d[id], el = $(id);
       if (typeof v !== "string") return;
-      if (vieja && FABRICA_V1[id] === v) return;
+      if (vieja && (FABRICA_VIEJA[id] || []).includes(v)) return;
       if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === v)) return;
       el.value = v;
     });
@@ -1532,7 +1535,7 @@
     const completa = finCiclo && serie.length >= diasEntre(p.inicio, hasta) + 1
                      && serie.every(d => d.fecha > hasta || !d.et0Estimada);
 
-    // la regla del valle compara contra una siembra normal del 10 de noviembre: hacen falta
+    // la práctica del valle compara contra una siembra normal del 5 de noviembre: hacen falta
     // los promedios de años anteriores desde esa fecha aunque el ciclo ya tenga clima real
     const desdeNormales = [p.inicio, siembraReferencia(p.inicio) || p.inicio].sort()[0];
     const quiereValle = op.planear && op.riego.modo === "valle" && cultivo.inifap;
@@ -2552,7 +2555,7 @@
           ${agua.deValle
             ? `como se suele regar en el valle, un riego cada ${agua.metas[0].regla} días hasta los ${agua.metas.at(-1).regla}, y de ahí a madurez ya no se riega.
                ${agua.metas[0].gda != null
-                 ? `Cada fecha va a la mitad entre esa práctica y los grados día: lo que una siembra del 10 de noviembre junta a los ${agua.metas.map(m => m.regla).join(", ")} días en un año normal (${agua.metas.map(m => nf(m.gda, 0)).join(", ")} °D, promedio de los últimos años). Con frío o siembra tardía se recorren un poco; con calor se adelantan un poco.`
+                 ? `Cada fecha va a la mitad entre esa práctica y los grados día: lo que una siembra del 5 de noviembre junta a los ${agua.metas.map(m => m.regla).join(", ")} días en un año normal (${agua.metas.map(m => nf(m.gda, 0)).join(", ")} °D, promedio de los últimos años). Con frío o siembra tardía se recorren un poco; con calor se adelantan un poco.`
                  : `Sin clima de años anteriores para esta fecha de siembra, se cuentan días.`}`
             : `${agua.metas.map(m => `${m.nombre} (${m.clave})`).join(", ")}${agua.deInifap ? ", el reparto por gravedad que recomienda para suelos franco-arcillosos del Valle del Fuerte (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 2006)" : ""}.
           Las fechas salen de los grados día de esta parcela: en un invierno frío se recorren solas.`}

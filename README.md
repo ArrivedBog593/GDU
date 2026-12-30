@@ -35,7 +35,7 @@ Pensada para maíz blanco de riego en el norte de Sinaloa, usa el mismo modelo d
 - Riegos ya aplicados: se anotan con fecha y lámina, el calendario se recalcula desde ahí y cada riego se califica (en buen punto, tarde, adelantado, lámina insuficiente).
 - Avisa cuál es el último riego del ciclo y si los riegos previstos no alcanzan.
 - **Cuándo regar**, a elegir:
-  - **Práctica del valle + grados día** (de fábrica): como se suele regar en el valle (no es una regla fija), un riego de auxilio cada 40 días con 3 riegos y cada 30 con 4, hasta los 120 días; de ahí a madurez ya no se riega. Cada fecha se ajusta a la mitad con los grados día: se toma el punto medio entre la fecha por días y la fecha en que la parcela junta los °D que una siembra del 10 de noviembre junta en esos días en un año normal (promedio de los últimos 3 años en la misma parcela). Así un invierno frío o una siembra tardía la recorren un poco, y uno caliente la adelanta un poco, sin moverla de más. En la siembra del 27 de noviembre de 2026 da 42, 82 y 120 días; en la del 3 de noviembre de 2025 (invierno muy caliente), 35, 68 y 106.
+  - **Práctica del valle + grados día** (de fábrica): como se suele regar en el valle (no es una regla fija), un riego de auxilio cada 40 días con 3 riegos y cada 30 con 4, hasta los 120 días; de ahí a madurez ya no se riega. Cada fecha se ajusta a la mitad con los grados día: se toma el punto medio entre la fecha por días y la fecha en que la parcela junta los °D que una siembra del 5 de noviembre junta en esos días en un año normal (promedio de los últimos 3 años en la misma parcela). Así un invierno frío o una siembra tardía la recorren un poco, y uno caliente la adelanta un poco, sin moverla de más. En la siembra del 27 de noviembre de 2026 da 43, 83 y 121 días; en la del 3 de noviembre de 2025 (invierno muy caliente), 36, 69 y 106.
   - **Calendario del INIFAP**: el reparto de riegos por gravedad que recomienda el INIFAP para suelos franco-arcillosos del Valle del Fuerte (Cuadro 8 de Ojeda-Bustamante et al., 2006). Con 3 riegos de auxilio: 8 a 10 hojas (500 °D), floración y jiloteo (747) y grano lechoso (996). Con 4: 6 hojas (436), antes de la espiga (616), jiloteo (819) y grano lechoso (1006). Los °D son de la escala de 1451 y se escalan a la madurez de la página. En el ciclo 2025-26 (siembra 3 de noviembre) caen a los 54, 88 y 119 días con 3 riegos y a los 47, 69, 97 y 120 con 4.
   - **Por etapa: 10 hojas, floración, grano masoso:** cada riego de auxilio en su etapa, con la fecha que dan los grados día de la parcela. Con 3 riegos: 10 hojas (V10), floración (VT) y grano masoso (R4). Con 4: 8 hojas, 14 hojas, jiloteo (R1) y grano masoso (R4), que es donde caen los riegos de cada 30 días en una siembra de principios de noviembre. Con 1, 2, 5 o 6 riegos hay su propio reparto. Cada tarjeta dice los días de sembrado y cómo va el suelo según el balance de agua, y la nota compara con la regla de regar cada 120/n días.
   - **Según el agua del suelo:** cada riego cuando el balance dice que el suelo llegó al punto de riego (lo de abajo).
@@ -100,14 +100,23 @@ Es la opción por defecto y sirve para cualquier híbrido blanco de ciclo interm
 
 | Campo | Valor | De dónde sale |
 |---|---|---|
-| Madurez fisiológica para etapas y riegos | 2230 °D INIFAP | Ciclo 2025-26 en el Valle del Fuerte: siembra 3 de noviembre, cosecha desde el 1 de mayo (2525 °D con Open-Meteo). Con la proporción del INIFAP, madurez = cosecha × 1451/1641 → 14 de abril |
-| GDU a madurez fisiológica | 2115 GDU °C | Lo que acumuló ese mismo ciclo hasta el 14 de abril. En maíz no se captura aparte: sale solo de los °D INIFAP, para que no haya dos números de madurez distintos |
+| Madurez fisiológica para etapas y riegos | 2080 °D INIFAP | Cuatro ciclos del Valle del Fuerte con el clima de Open-Meteo (ver abajo): la cosecha que mejor cuadra es 2350 °D, y con la proporción del INIFAP la madurez es 2350 × 1451/1641 |
+| GDU a madurez fisiológica | 2015 GDU °C | Lo mismo en el método de la gráfica (0.97 de los °D INIFAP). En maíz no se captura aparte: sale solo de los °D INIFAP, para que no haya dos números de madurez distintos |
 | Secado en campo | automático | Hasta juntar 13 % más °D que a madurez (1641 contra 1451 en el INIFAP): unos 15 a 20 días en abril y mayo. Se puede poner un número fijo de días |
 | Suelo | franco arcilloso, 150 mm/m | Humedad aprovechable del Valle del Fuerte en el artículo del INIFAP (15 % en volumen) |
 | Eficiencia del riego rodado | 60 % | La del calendario de riego por gravedad del artículo |
 | Lámina bruta (gravedad) | 160 mm | 16 cm por riego de auxilio en el Cuadro 8 del artículo |
 
-Hasta diciembre de 2026 la página usaba 2000 °D a madurez y 30 días fijos de secado. Así la madurez del ciclo 2025-26 caía el 1 de abril, dos semanas antes de lo que dan los datos del INIFAP, y la floración a los 87 días; con 2230 °D la floración cae a los 92-97 días, como la ficha de Dekalb para el Pacífico (94-96). Los datos guardados en el teléfono con los valores de fábrica de antes se cambian solos a los nuevos.
+**Calibración con cuatro ciclos.** Lo normal en el valle es sembrar a principios de noviembre y cosechar a mediados o finales de mayo; en 2025-26, con un invierno 2 a 3 °C más caliente que los anteriores en todas las fuentes de Open-Meteo, la siembra del 3 de noviembre se empezó a cosechar el 1 de mayo. El número de °D a cosecha que mejor cuadra con los cuatro ciclos es 2350:
+
+| Ciclo | Siembra | Cosecha | Con 2350 °D |
+|---|---|---|---|
+| 2022-23 | ~4 nov | ~22 may | 30 may (+8 días) |
+| 2023-24 | ~4 nov | ~22 may | 24 may (+2) |
+| 2024-25 | ~4 nov | ~22 may | 22 may (0) |
+| 2025-26 | 3 nov | 1 may | 22 abr (−9) |
+
+Antes la página usaba 2000 °D a madurez y 30 días fijos de secado, y luego 2230 °D calibrados solo con el invierno caliente de 2025-26, que en los años normales daba cosechas en junio. Los datos guardados en el teléfono con valores de fábrica de antes se cambian solos a los nuevos.
 
 Las fichas de semilla traen los GDU en °F. Para pasarlos a °C se divide entre 1.8 (sin restar 32): 2500 °F ≈ 1390 °C. Ese número es de híbridos y veranos del Medio Oeste de EE. UU.; para maíz blanco de invierno en Sinaloa, con los datos de Open-Meteo, hacen falta unos 2100 GDU hasta la madurez fisiológica.
 
@@ -131,7 +140,7 @@ Tmedia ≤ 10 °C        → 0
 Tmedia ≥ 30 °C        → 20
 ```
 
-Según el artículo, una variedad intermedia llega a madurez fisiológica a **1451 °D** (179 días, sembrada el 24 de noviembre de 2003) y se cosechó a **1641 °D** (190 días, grano con 13.7 % de humedad). Son grados día en °C (ecuación 3 del artículo: base 10 °C y tope 30 °C), igual que en la página; eran °D de una estación en el campo; con el clima de Open-Meteo, que sale más caliente, la página usa **2230 °D** a madurez, calibrados con una cosecha real (ajustable).
+Según el artículo, una variedad intermedia llega a madurez fisiológica a **1451 °D** (179 días, sembrada el 24 de noviembre de 2003) y se cosechó a **1641 °D** (190 días, grano con 13.7 % de humedad). Son grados día en °C (ecuación 3 del artículo: base 10 °C y tope 30 °C), igual que en la página; eran °D de una estación en el campo; con el clima de Open-Meteo, que sale más caliente, la página usa **2080 °D** a madurez, calibrados con cuatro ciclos (ajustable).
 
 ### Balance de agua en el suelo
 
@@ -170,9 +179,9 @@ Con la siembra y la cosecha reales de un ciclo pasado, la calculadora busca cuá
 
 ### Etapas fenológicas (°D acumulados, método INIFAP)
 
-En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (676 con los 2230 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. En la tabla del artículo (Cuadro 3), 8 hojas está en 502 °D y "12 hojas" en 576, con la clave V10. Entre emergencia y espiga se muestran las etapas de hojas: V1 (1 hoja verdadera), V2–V3, V5–V7, V10 y V14. No traen °D propios: se reparten parejo entre emergencia y V10, una hoja nueva cada tantos grados día. Los riegos usan la misma regla para 6, 8 y 14 hojas. En la tira de etapas cada tramo lleva el nombre de la etapa en que está la planta.
+En el preajuste de maíz blanco híbrido, V10 (10 hojas) está en 440 °D de la escala de 1451 (631 con los 2080 de fábrica): en la tabla del INIFAP caía en el 70 % del camino al jilote, y en las tablas de desarrollo del maíz por grados día (Abendroth et al., Iowa State University, PMR 1009) cae cerca del 53 %. En la tabla del artículo (Cuadro 3), 8 hojas está en 502 °D y "12 hojas" en 576, con la clave V10. Entre emergencia y espiga se muestran las etapas de hojas: V1 (1 hoja verdadera), V2–V3, V5–V7, V10 y V14. No traen °D propios: se reparten parejo entre emergencia y V10, una hoja nueva cada tantos grados día. Los riegos usan la misma regla para 6, 8 y 14 hojas. En la tira de etapas cada tramo lleva el nombre de la etapa en que está la planta.
 
-Las etapas del grano (R2 a R5) del preajuste de maíz híbrido van por los días después del jiloteo que dan Bayer y las guías de fenología del maíz: R2 unos 12 días, R3 unos 20, R4 de 26 a 30, R5 de 38 a 42 y madurez de 50 a 60. Se reparten en proporción a los °D entre jiloteo y madurez (28 y 40 de 55 para R4 y R5). Con 2230 °D a madurez, en la siembra del 3 de noviembre de 2025 la espiga cae a los 92 días, el jiloteo a los 97, el grano masoso a los 135 y la madurez a los 162.
+Las etapas del grano (R2 a R5) del preajuste de maíz híbrido van por los días después del jiloteo que dan Bayer y las guías de fenología del maíz: R2 unos 12 días, R3 unos 20, R4 de 26 a 30, R5 de 38 a 42 y madurez de 50 a 60. Se reparten en proporción a los °D entre jiloteo y madurez (28 y 40 de 55 para R4 y R5). Con 2080 °D a madurez, en un año normal (siembra 4 de noviembre) la espiga cae a los 108-117 días, el jiloteo a los 114-124 y la madurez a los 183-191; en el ciclo caliente de 2025-26, a los 85, 91 y 154. El INIFAP midió el jiloteo a los 125 días en una siembra del 24 de noviembre.
 
 | Etapa | °D |
 |---|---|
@@ -213,7 +222,7 @@ Es una herramienta de planeación, no un sensor. El modelo no sabe si el suelo d
 - La calibración local existe solo para **maíz**. Los demás preajustes usan coeficientes genéricos de FAO-56, y los valores de frijol son de referencia, no de una calibración local.
 - Para **goteo** en maíz no hay factor de abatimiento publicado; se usa 0.50 como extrapolación.
 - Las fechas posteriores al pronóstico son estimaciones y se recorren solas conforme llegan datos reales.
-- Los 2230 °D de fábrica salen de un solo ciclo y una parcela, y ese invierno (2025-26) fue 2 a 3 °C más caliente que los tres anteriores en todas las fuentes de Open-Meteo. Con el clima de esos años, una siembra de principios de noviembre daría cosecha a fines de mayo o en junio, más tarde de lo que se ve en campo; por eso conviene recalibrar con varios ciclos; conviene comprobarlos con otros años (siembra de ese año, fecha final después de mayo, ajuste local vacío) y, si no cuadran, recalibrar.
+- Los 2080 °D de fábrica salen de cuatro ciclos, tres de ellos con fechas aproximadas ("principios de noviembre a mediados o finales de mayo"). Un mismo número de grados día no cuadra perfecto con años calientes y fríos: el margen es de unos 9 días. Con fechas reales de más ciclos se puede afinar.
 - Los 1451 °D del artículo son de una variedad intermedia; un híbrido más tardío necesita más. El secado en campo depende de la humedad a la que se coseche y del calor; el automático usa la proporción del INIFAP (11 días a fines de mayo en su parcela). Las dos cosas se corrigen de una vez con el ajuste local por fecha de cosecha.
 - Las temperaturas de Open-Meteo son de un modelo con celdas de varios kilómetros, no de una estación; cerca de la costa pueden salir algo más templadas que en la parcela. El ajuste local también absorbe ese sesgo.
 
