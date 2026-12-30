@@ -340,14 +340,15 @@
             <input id="tope" type="number" step="0.1" value="30">
           </div>
         </div>
-        <div class="campo">
+        <div class="campo" id="campo-objetivo">
           <label for="objetivo">GDU a madurez fisiológica <span class="hint">capa negra, en °C — de una ficha en °F, divide entre 1.8</span></label>
-          <input id="objetivo" type="number" step="1" value="2115" placeholder="Déjalo vacío para omitir">
+          <input id="objetivo" type="number" step="1" value="2015" placeholder="Déjalo vacío para omitir">
         </div>
         <div class="campo" id="campo-gdamad">
           <label for="gdamad">Madurez fisiológica para etapas y riegos <span class="hint">°D INIFAP</span></label>
-          <input id="gdamad" type="number" step="10" min="200" value="2230">
-          <span class="eco">2230 = maíz blanco calibrado con la cosecha real del Valle del Fuerte y el clima de Open-Meteo (el INIFAP publicó 1451 con estaciones de campo). Es la capa negra, no la cosecha. Al cambiarlo se ajustan también los GDU de arriba.</span>
+          <input id="gdamad" type="number" step="10" min="200" value="2080">
+          <span class="eco">2080 = maíz blanco calibrado con cuatro cosechas del Valle del Fuerte y el clima de Open-Meteo (el INIFAP publicó 1451 con estaciones de campo). Es la capa negra, no la cosecha: se cosecha unas 2 a 3 semanas después.</span>
+          <span class="eco" id="eco-gdamad"></span>
         </div>
         <div class="campo" id="campo-secado">
           <label for="secado">Secado en campo hasta la cosecha <span class="hint">días después de madurez</span></label>
@@ -405,7 +406,8 @@
           <div class="campo" id="campo-modoriego">
             <label for="modoriego">Cuándo regar</label>
             <select id="modoriego">
-              <option value="inifap" selected>Calendario del INIFAP</option>
+              <option value="valle" selected>Práctica del valle + grados día</option>
+              <option value="inifap">Calendario del INIFAP</option>
               <option value="etapas">Por etapa: 10 hojas, floración, grano masoso</option>
               <option value="suelo">Según el agua del suelo</option>
             </select>
@@ -591,13 +593,14 @@
   // kc: coeficientes FAO-56 (inicial, media, final) · zr: profundidad de raíz (m)
   // p: fracción de agua aprovechable que se puede agotar sin estresar al cultivo
   const CULTIVOS = {
-    // Valores de fábrica calibrados con el ciclo 2025-26 en el Valle del Fuerte: siembra el
-    // 3-nov-2025 y cosecha desde el 1-may-2026, cuando el clima de Open-Meteo lleva 2525 °D.
-    // En el artículo del INIFAP la cosecha llega a 1641 °D y la madurez a 1451 (13 % antes),
-    // así que la madurez fisiológica queda en 2525 × 1451/1641 ≈ 2230 °D (14-abr-2026) y
-    // 2115 GDU del método de la gráfica. Antes se suponían 30 días fijos de secado, que la
-    // adelantaban al 1-abr (2000 °D).
-    maiz:    { base: 10,   tope: 30, objetivo: 2115, madurez: 2230, kc: [0.30, 1.20, 0.50], zr: 1.00, p: 0.55,
+    // Valores de fábrica calibrados con cuatro ciclos del Valle del Fuerte con el clima de
+    // Open-Meteo: lo normal (siembra a principios de noviembre, cosecha a mediados o finales
+    // de mayo) en 2022-23, 2023-24 y 2024-25, y la cosecha real del 2025-26 (siembra 3-nov,
+    // cosecha desde el 1-may, un invierno 2-3 °C más caliente). El valor que mejor cuadra con
+    // los cuatro es cosecha a 2350 °D (errores de +8, +2, 0 y -9 días). Con la proporción del
+    // INIFAP (madurez 1451 de cada 1641 °D a cosecha), la madurez fisiológica queda en 2080 °D
+    // y 2015 GDU del método de la gráfica.
+    maiz:    { base: 10,   tope: 30, objetivo: 2015, madurez: 2080, kc: [0.30, 1.20, 0.50], zr: 1.00, p: 0.55,
                // Modelo de programación integral calibrado para maíz en el Valle del Fuerte
                // (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 40:13-25, 2006), el mismo
                // que usa IrriModel del CEVAF-INIFAP en Juan José Ríos.
@@ -692,10 +695,18 @@
 
   // El GDU objetivo (método de la gráfica) y los °D INIFAP miden lo mismo con fórmulas
   // distintas; con el clima de esta zona, uno es ~0.96 del otro. Se mueven juntos.
-  $("gdamad").addEventListener("input", () => {
+  // En maíz hay un solo número de madurez: los GDU de la gráfica salen de los °D INIFAP
+  const gduDeMadurez = () => {
     const c = cultivoActual(), g = parseFloat($("gdamad").value);
-    if (c.madurez && g > 0) $("objetivo").value = Math.round(g * c.objetivo / c.madurez);
-  });
+    return c.madurez && g > 0 ? Math.round(g * c.objetivo / c.madurez) : null;
+  };
+  function refrescarMadurez() {
+    const u = gduDeMadurez();
+    if (cultivoActual().inifap && u) $("objetivo").value = u;
+    $("eco-gdamad").textContent = u ? `En la gráfica de GDU equivale a ${nf(u, 0)} GDU.` : "";
+  }
+  $("gdamad").addEventListener("input", refrescarMadurez);
+  $("preset").addEventListener("change", () => refrescarMadurez());
   ["base","tope","objetivo"].forEach(id =>
     $(id).addEventListener("input", () => { $("preset").value = ""; })
   );
@@ -731,13 +742,45 @@
       return { clave: k, nombre: NOMBRE_META[k] || k, gda };
     });
   }
+  // Regla del valle: un riego de auxilio cada 120/n días hasta los 120 (cada 40 con 3,
+  // cada 30 con 4), y de ahí a madurez ya no se riega. Para que cuente el clima sin que un
+  // invierno muy caliente o muy frío la mueva de más, cada riego va a la mitad entre la fecha
+  // por días y la fecha en que la parcela junta los °D que una siembra del 5 de noviembre
+  // junta en esos días en un año normal (promedio de los últimos años en la misma parcela).
+  const ULTIMO_RIEGO_DIAS = 120;
+  const siembraReferencia = inicio => {
+    const [a, m] = inicio.split("-").map(Number);
+    if (m >= 9) return `${a}-11-05`;
+    if (m <= 1) return `${a - 1}-11-05`;
+    return null;   // fuera de otoño-invierno no hay referencia: se usan días
+  };
+  function metasValle(n, inicio, normales, tcmin, tcmax) {
+    const cada = Math.round(ULTIMO_RIEGO_DIAS / n);
+    const ref = siembraReferencia(inicio);
+    let g = 0, conGdu = !!(ref && normales && normales.size);
+    const acum = [];
+    for (let i = 1; conGdu && i <= cada * n; i++) {
+      const nd = normalDe(normales, sumarDias(ref, i - 1));
+      if (!nd || nd.tmax == null) { conGdu = false; break; }
+      g += gdaInifap(nd.tmax, nd.tmin, tcmin, tcmax);
+      acum[i] = g;
+    }
+    return Array.from({ length: n }, (_, k) => ({
+      clave: "", nombre: `cada ${cada} días`, regla: cada * (k + 1),
+      gda: conGdu ? acum[cada * (k + 1)] : null, dia: conGdu ? null : cada * (k + 1)
+    }));
+  }
+
   function refrescarModoRiego() {
     const n = Math.max(parseInt($("nriegos").value, 10) || 4, 1);
     const modo = $("modoriego").value;
     const cal = cultivoActual().inifap;
     const tabla = modo === "inifap" && cal && cal.calendario ? cal.calendario[n] : null;
     const claves = METAS_RIEGO[n];
-    $("eco-modoriego").textContent = modo === "suelo"
+    const cada = Math.round(ULTIMO_RIEGO_DIAS / n);
+    $("eco-modoriego").textContent = modo === "valle"
+      ? `Como se suele regar en el valle: cada ${cada} días hasta los ${ULTIMO_RIEGO_DIAS} (${Array.from({ length: n }, (_, k) => cada * (k + 1)).join(", ")}), y de ahí a madurez ya no se riega. Cada fecha queda a la mitad entre esa práctica y lo que dicen los grados día: con frío o siembra tardía se recorre un poco; con calor se adelanta un poco.`
+      : modo === "suelo"
       ? "Cada riego cuando el modelo dice que el suelo llegó al punto de riego; con pocos riegos, acomoda las fechas para cuidar la floración."
       : tabla ? `Con ${n} riegos, el reparto que publicó el INIFAP para el valle (Ojeda-Bustamante et al., 2006): ${tabla.map(t => `${t.nombre} (${t.clave})`).join(", ")}. Las fechas salen de los grados día.`
       : modo === "inifap" && claves ? `El INIFAP publicó el reparto para 3 y 4 riegos; con ${n} se usa por etapa: ${claves.map(k => `${NOMBRE_META[k]} (${k})`).join(", ")}.`
@@ -757,6 +800,7 @@
     $("campo-secado").hidden = !hay;
     $("campo-madreal").hidden = !hay;
     $("campo-modoriego").hidden = !hay;
+    $("campo-objetivo").hidden = hay;   // en maíz manda la madurez INIFAP
     refrescarModoRiego();
   }
   $("preset").addEventListener("change", refrescarInifap);
@@ -802,10 +846,12 @@
   const CAMPOS = ["nombre", "superficie", "lat", "lon", "inicio", "preset", "base", "tope", "objetivo",
                   "gdamad", "secado", "suelo", "metodo", "lamina", "nriegos", "modoriego", "fasiento", "gasto"];
   const CASILLAS = ["planear", "inifap", "asiento"];
-  // v2: madurez recalibrada con el INIFAP. Los valores de fábrica de antes que se quedaron
-  // guardados sin cambiar se sueltan, para que entren los nuevos.
-  const VERSION_DATOS = 2;
-  const FABRICA_V1 = { gdamad: "2000", objetivo: "1915", secado: "30", lamina: "150", suelo: "180", modoriego: "etapas" };
+  // v2: madurez recalibrada con el INIFAP; v3: con cuatro ciclos. Los valores de fábrica de
+  // antes que se quedaron guardados sin cambiar se sueltan, para que entren los nuevos.
+  const VERSION_DATOS = 3;
+  // valores de fábrica de versiones anteriores, por campo
+  const FABRICA_VIEJA = { gdamad: ["2000", "2230"], objetivo: ["1915", "2115"], secado: ["30"], lamina: ["150"],
+                          suelo: ["180"], modoriego: ["etapas", "inifap"] };
 
   function guardarDatos() {
     try {
@@ -828,7 +874,7 @@
     CAMPOS.forEach(id => {
       const v = d[id], el = $(id);
       if (typeof v !== "string") return;
-      if (vieja && FABRICA_V1[id] === v) return;
+      if (vieja && (FABRICA_VIEJA[id] || []).includes(v)) return;
       if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === v)) return;
       el.value = v;
     });
@@ -1086,7 +1132,7 @@
   // sed en las etapas que más pesan en el rendimiento.
   function balanceHidrico(dias, p, riego) {
     const libre = simularBalance(dias, p, riego, null);
-    if ((riego.modo === "etapas" || riego.modo === "inifap") && libre.etapas) {
+    if ((riego.modo === "etapas" || riego.modo === "inifap" || riego.modo === "valle") && libre.etapas) {
       const r = riegosPorEtapa(dias, p, riego, libre);
       if (r) return r;
     }
@@ -1145,7 +1191,9 @@
     const tabla = riego.modo === "inifap" && riego.cultivo.inifap.calendario
       ? riego.cultivo.inifap.calendario[riego.n] : null;
     const k = riego.gdaMadurez / riego.cultivo.inifap.gdaMadurez;
-    const metas = tabla ? tabla.map(t => ({ ...t, gda: t.gda * k })) : metasRiego(libre.etapas, riego.n);
+    const cal = riego.cultivo.inifap;
+    const metas = riego.modo === "valle" ? metasValle(riego.n, dias[0].fecha, riego.normales, cal.tcmin, cal.tcmax)
+      : tabla ? tabla.map(t => ({ ...t, gda: t.gda * k })) : metasRiego(libre.etapas, riego.n);
     if (!metas) return null;
     const gdaR6 = libre.etapas[libre.etapas.length - 1].gda;
     const reales = riego.aplicados.filter(a => a.fecha >= dias[0].fecha && a.fecha <= dias[dias.length - 1].fecha);
@@ -1153,14 +1201,26 @@
     const plan = new Map();
     for (const m of metas.slice(reales.length)) {
       // primer día en que se llega a la etapa, al menos 7 días después del riego anterior
-      const d = dias.find(x => x.gda >= m.gda && (!anterior || diasEntre(anterior, x.fecha) >= 7) && x.gda < gdaR6);
+      let llega, extra = {};
+      if (m.regla) {
+        // regla del valle: mitad por días, mitad por grados día
+        const fDias = sumarDias(dias[0].fecha, m.regla);
+        const dg = m.gda != null ? dias.find(x => x.gda >= m.gda) : null;
+        const fMeta = dg ? sumarDias(fDias, Math.round(diasEntre(fDias, dg.fecha) / 2)) : fDias;
+        extra = { diasGdu: dg ? diasEntre(dias[0].fecha, dg.fecha) : null };
+        llega = x => x.fecha >= fMeta;
+      } else {
+        llega = x => x.gda >= m.gda;
+      }
+      const d = dias.find(x => llega(x) && (!anterior || diasEntre(anterior, x.fecha) >= 7) && x.gda < gdaR6);
       if (!d) break;
-      plan.set(d.fecha, { ...m, tarde: d.gda > m.gda + 60 });
+      plan.set(d.fecha, { ...m, ...extra, tarde: !m.regla && d.gda > m.gda + 60 });
       anterior = d.fecha;
     }
     const r = simularBalance(dias, p, riego, plan);
     r.porEtapa = true;
-    r.deInifap = !!tabla;
+    r.deInifap = !!tabla && riego.modo === "inifap";
+    r.deValle = riego.modo === "valle";
     r.metas = metas;
     r.comparacion = libre.sed;
     r.primeroSuelo = (libre.eventos.find(e => !e.hecho) || {}).fecha || null;
@@ -1371,6 +1431,7 @@
   refrescarEco("lat", true);
   refrescarEco("lon", false);
   refrescarInifap();
+  refrescarMadurez();
   $("bloque-riego").hidden = !$("planear").checked;
   $("campo-fasiento").hidden = !$("asiento").checked;
   refrescarModoRiego();
@@ -1406,6 +1467,11 @@
       }
     };
   }
+
+  // GDU a madurez: en maíz salen de los °D INIFAP; en los demás cultivos, del campo
+  const objetivoFormulario = () => cultivoActual().inifap
+    ? gduDeMadurez()
+    : ($("objetivo").value === "" ? null : parseFloat($("objetivo").value));
 
   // la fecha de presiembra sirve si cae antes de la siembra y no muy atrás
   const presiembraValida = (fecha, inicio) => !!fecha && fecha < inicio && diasEntre(fecha, inicio) <= 120;
@@ -1469,14 +1535,20 @@
     const completa = finCiclo && serie.length >= diasEntre(p.inicio, hasta) + 1
                      && serie.every(d => d.fecha > hasta || !d.et0Estimada);
 
-    if (!completa) {
+    // la práctica del valle compara contra una siembra normal del 5 de noviembre: hacen falta
+    // los promedios de años anteriores desde esa fecha aunque el ciclo ya tenga clima real
+    const desdeNormales = [p.inicio, siembraReferencia(p.inicio) || p.inicio].sort()[0];
+    const quiereValle = op.planear && op.riego.modo === "valle" && cultivo.inifap;
+    let normalesUsadas = null;
+    if (!completa || quiereValle) {
       paso("Bajando el clima de años anteriores…");
-      const normales = await obtenerNormales(horizonte);
-      if (normales && normales.size) {
+      const normales = await obtenerNormales(horizonte, desdeNormales);
+      normalesUsadas = normales;
+      if (normales && normales.size && !completa) {
         serie = armarSerie(reales, normales, p.inicio, horizonte, p, cultivo);
         ajuste = calcularAjuste(serie);
         finCiclo = finDeCiclo(serie, ajuste);
-      } else {
+      } else if (!completa) {
         avisos.push("No se pudo bajar el clima de años anteriores: lo que pasa de los datos reales se estima con el ritmo de las últimas dos semanas, que en invierno adelanta las fechas.");
       }
     }
@@ -1501,7 +1573,8 @@
       let secadoP = null;
       if (presiembraValida(fa, p.inicio)) secadoP = secadoPresiembra(reales, fa, p.inicio, op.riego.aguaSuelo);
       else if (fa) avisos.push(`La fecha de presiembra (${fechaLarga(fa)}) debe ser antes de la siembra y no más de 120 días antes; no se tomó en cuenta.`);
-      agua = balanceHidrico(dias, p, { ...op.riego, gdaMadurez: gdamadDe(ajuste), secadoPresiembra: secadoP });
+      agua = balanceHidrico(dias, p, { ...op.riego, gdaMadurez: gdamadDe(ajuste), secadoPresiembra: secadoP,
+                                       normales: normalesUsadas });
     }
     return { p, dias, agua, ajuste, corte, avisos, secado };
   }
@@ -1518,7 +1591,7 @@
       fin:      $("fin").value,
       base:     parseFloat($("base").value),
       tope:     parseFloat($("tope").value),
-      objetivo: $("objetivo").value === "" ? null : parseFloat($("objetivo").value)
+      objetivo: objetivoFormulario()
     };
 
     if (!isFinite(p.lat)) return mostrarAviso("Revisa la latitud: acepta 25.7908 o 25°47'26.9\"N, hasta 90°.");
@@ -1536,12 +1609,13 @@
       op.riego.aplicados = leerAplicados();
       const { dias: reales, fallas } = await traerClima(p.lat, p.lon, inicioClima(p.inicio, op.riego.fechaAsiento), p.fin);
       const r = await calcularCiclo(p, op, reales,
-        horizonte => traerNormales(p.lat, p.lon, p.inicio, horizonte),
+        (horizonte, desde = p.inicio) => traerNormales(p.lat, p.lon, desde, horizonte),
         { fecha: $("madreal").value, tipo: $("madtipo").value },
         txt => { btn.textContent = txt; });
 
       if (r.ajuste) {
         $("gdamad").value = r.ajuste.gdamad;
+        refrescarMadurez();
         $("objetivo").value = r.ajuste.objetivo;
       }
       ultimos = r;
@@ -1887,7 +1961,7 @@
     if (!lotesCargados) return;
     const fin = $("fin").value;
     const base = parseFloat($("base").value), tope = parseFloat($("tope").value);
-    const objetivo = $("objetivo").value === "" ? null : parseFloat($("objetivo").value);
+    const objetivo = objetivoFormulario();
     if (!fin) return mostrarAviso("Falta la fecha final del análisis.");
     if (!isFinite(base) || !isFinite(tope) || tope <= base) return mostrarAviso("La temperatura tope debe ser mayor que la base.");
 
@@ -1911,7 +1985,8 @@
       const climas = await traerClimaVarios(puntos, inicioMin, fin);
       // los promedios de años anteriores: una sola vez para todas las zonas, y solo si hacen falta
       let normales = null;
-      const normalesDe = () => normales || (normales = traerNormalesVarios(puntos, inicioMin,
+      const desdeNormales = lotes.map(l => [l.inicio, siembraReferencia(l.inicio) || l.inicio].sort()[0]).sort()[0];
+      const normalesDe = () => normales || (normales = traerNormalesVarios(puntos, [inicioMin, desdeNormales].sort()[0],
         [fin, sumarDias(inicioMax, 330)].sort().pop()).catch(() => puntos.map(() => new Map())));
       const op0 = opcionesFormulario();
       const resultados = [];
@@ -2419,7 +2494,9 @@
       } else if (e.meta) {
         const pct = nf((e.agotado / e.taw) * 100, 0);
         nota = (dias_ === 0 ? "Hoy. " : dias_ > 0 ? `En ${dias_} días. ` : "")
-             + `Riego de ${e.meta.nombre}: ${nf(e.bruta, 0)} mm brutos. `
+             + (e.meta.regla
+                 ? `Riego que en la práctica se da a los ${e.meta.regla} días${e.meta.diasGdu != null ? `; solo por grados día serían ${e.meta.diasGdu}, y se toma el punto medio` : ""}: ${nf(e.bruta, 0)} mm brutos. `
+                 : `Riego de ${e.meta.nombre}: ${nf(e.bruta, 0)} mm brutos. `)
              + (e.agotado < e.raw * 0.5
                  ? `Según el balance de agua el suelo todavía va al ${pct} % de agotamiento: guarda ${nf(e.neta, 0)} mm y el resto se va abajo de la raíz.`
                  : e.agotado > e.raw
@@ -2438,7 +2515,9 @@
              + (e.acomodado ? " Fecha acomodada para que el agua alcance a la floración y al llenado del grano." : "")
              + (e === ultimoSugerido && !agua.faltaron ? " Con este riego el suelo alcanza a llevar el cultivo hasta madurez." : "");
       }
-      const etapaTxt = e.meta
+      const etapaTxt = e.meta && e.meta.regla
+        ? `<div class="etapa">${e.diasSiembra} días de sembrado (en la práctica: ${e.meta.regla})${e.etapa ? ` · ${e.etapa.clave} · ${e.etapa.nombre}` : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
+        : e.meta
         ? `<div class="etapa">${e.meta.clave} · ${e.meta.nombre} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : e.etapa
         ? `<div class="etapa">${e.etapa.clave}${(e.etapa.despues || e.etapa.nombre) !== e.etapa.clave ? " · " + (e.etapa.despues || e.etapa.nombre) : ""} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
@@ -2472,12 +2551,20 @@
         ${agua.hechos ? `<p class="nota-metodo">Se tomaron como ciertos los ${agua.hechos} riego(s) que anotaste; de la última fecha en adelante el calendario se recalculó con el agua que quedó en el suelo.</p>` : ""}
         ${agua.secadoPresiembra ? `<p class="nota-metodo"><strong>Presiembra:</strong> ${agua.secadoPresiembra.dias} días entre el riego de presiembra y la siembra;
           en ese tiempo se secaron unos ${nf(agua.secadoPresiembra.mm, 0)} mm de la capa de arriba, que se descuentan del agua del suelo conforme baja la raíz.</p>` : ""}
-        ${agua.porEtapa ? `<p class="nota-metodo"><strong>${agua.deInifap ? "Calendario del INIFAP" : "Riegos por etapa"}:</strong> ${agua.metas.map(m => `${m.nombre} (${m.clave})`).join(", ")}${agua.deInifap ? ", el reparto por gravedad que recomienda para suelos franco-arcillosos del Valle del Fuerte (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 2006)" : ""}.
-          Las fechas salen de los grados día de esta parcela: en un invierno frío se recorren solas.
+        ${agua.porEtapa ? `<p class="nota-metodo"><strong>${agua.deValle ? "Práctica del valle + grados día" : agua.deInifap ? "Calendario del INIFAP" : "Riegos por etapa"}:</strong>
+          ${agua.deValle
+            ? `como se suele regar en el valle, un riego cada ${agua.metas[0].regla} días hasta los ${agua.metas.at(-1).regla}, y de ahí a madurez ya no se riega.
+               ${agua.metas[0].gda != null
+                 ? `Cada fecha va a la mitad entre esa práctica y los grados día: lo que una siembra del 5 de noviembre junta a los ${agua.metas.map(m => m.regla).join(", ")} días en un año normal (${agua.metas.map(m => nf(m.gda, 0)).join(", ")} °D, promedio de los últimos años). Con frío o siembra tardía se recorren un poco; con calor se adelantan un poco.`
+                 : `Sin clima de años anteriores para esta fecha de siembra, se cuentan días.`}`
+            : `${agua.metas.map(m => `${m.nombre} (${m.clave})`).join(", ")}${agua.deInifap ? ", el reparto por gravedad que recomienda para suelos franco-arcillosos del Valle del Fuerte (Ojeda-Bustamante, Sifuentes y Unland, Agrociencia 2006)" : ""}.
+          Las fechas salen de los grados día de esta parcela: en un invierno frío se recorren solas.`}
           ${(() => {   // la regla de días del valle: el último riego a los 120 días, repartidos parejo
             const k = Math.round(120 / agua.n);
             const fechas = Array.from({ length: agua.n }, (_, i) => sumarDias(dias[0].fecha, k * (i + 1)));
-            return `Con la regla de regar cada ${k} días serían el ${fechas.map(fechaCorta).join(", ")}.`;
+            return agua.deValle
+              ? `Contando solo días serían el ${fechas.map(fechaCorta).join(", ")}.`
+              : `Regando cada ${k} días, como se suele hacer en el valle, serían el ${fechas.map(fechaCorta).join(", ")}.`;
           })()}
           ${agua.sed.total
             ? `Según el balance de agua, el suelo pasaría unos ${agua.sed.total} días abajo del punto de riego antes de madurez: ${textoSed(agua.sed)}.`
