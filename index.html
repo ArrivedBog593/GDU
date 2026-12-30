@@ -632,15 +632,18 @@
                  // floración y grano lechoso: el periodo en que la falta de agua más castiga
                  critico: ["VT", "R4"],
                  // Distribución de riegos por gravedad recomendada para suelos franco-arcillosos del
-                 // Valle del Fuerte (Cuadro 8), en °D desde la siembra de la escala de 1451
+                 // Valle del Fuerte (Cuadro 8), en °D desde la siembra de la escala de 1451. El
+                 // Cuadro 8 les pone nombres redondeados (747 "R1", 996 "R3") que no cuadran con
+                 // su propio Cuadro 3: 747 cae entre la espiga (665) y el jilote (823), y 996 al
+                 // inicio del grano acuoso (978). Aquí van los nombres del Cuadro 3.
                  calendario: {
-                   3: [{ gda: 500,  clave: "V8–V10", nombre: "8 a 10 hojas" },
-                       { gda: 747,  clave: "R1",     nombre: "floración y jiloteo" },
-                       { gda: 996,  clave: "R3",     nombre: "grano lechoso" }],
-                   4: [{ gda: 436,  clave: "V6",     nombre: "6 hojas" },
-                       { gda: 616,  clave: "VT",     nombre: "antes de la espiga" },
+                   3: [{ gda: 500,  clave: "V8",     nombre: "8 hojas" },
+                       { gda: 747,  clave: "VT–R1",  nombre: "floración" },
+                       { gda: 996,  clave: "R2",     nombre: "inicio del grano acuoso" }],
+                   4: [{ gda: 436,  clave: "V6",     nombre: "6 a 7 hojas" },
+                       { gda: 616,  clave: "V10–VT", nombre: "antes de la espiga" },
                        { gda: 819,  clave: "R1",     nombre: "jiloteo" },
-                       { gda: 1006, clave: "R3",     nombre: "grano lechoso" }]
+                       { gda: 1006, clave: "R2",     nombre: "grano acuoso" }]
                  }
                } },
     sorgo:   { base: 10,   tope: 38, objetivo: 1600, kc: [0.30, 1.05, 0.55], zr: 1.00, p: 0.55 },
@@ -782,7 +785,7 @@
       ? `Como se suele regar en el valle: cada ${cada} días hasta los ${ULTIMO_RIEGO_DIAS} (${Array.from({ length: n }, (_, k) => cada * (k + 1)).join(", ")}), y de ahí a madurez ya no se riega. Cada fecha queda a la mitad entre esa práctica y lo que dicen los grados día: con frío o siembra tardía se recorre un poco; con calor se adelanta un poco.`
       : modo === "suelo"
       ? "Cada riego cuando el modelo dice que el suelo llegó al punto de riego; con pocos riegos, acomoda las fechas para cuidar la floración."
-      : tabla ? `Con ${n} riegos, el reparto que publicó el INIFAP para el valle (Ojeda-Bustamante et al., 2006): ${tabla.map(t => `${t.nombre} (${t.clave})`).join(", ")}. Las fechas salen de los grados día.`
+      : tabla ? `Con ${n} riegos, el reparto que publicó el INIFAP para el valle (Ojeda-Bustamante et al., 2006): ${tabla.map(t => `${t.nombre} (${t.clave})`).join(", ")}, con las etapas de su propia tabla. Las fechas salen de los grados día.`
       : modo === "inifap" && claves ? `El INIFAP publicó el reparto para 3 y 4 riegos; con ${n} se usa por etapa: ${claves.map(k => `${NOMBRE_META[k]} (${k})`).join(", ")}.`
       : claves ? `Con ${n} ${n === 1 ? "riego" : "riegos"}: ${claves.map(k => `${NOMBRE_META[k]} (${k})`).join(", ")}. Las fechas salen de los grados día, y el balance de agua dice cómo va el suelo en cada una.`
       : `Con más de 6 riegos se acomodan según el agua del suelo.`;
@@ -1193,7 +1196,8 @@
     const k = riego.gdaMadurez / riego.cultivo.inifap.gdaMadurez;
     const cal = riego.cultivo.inifap;
     const metas = riego.modo === "valle" ? metasValle(riego.n, dias[0].fecha, riego.normales, cal.tcmin, cal.tcmax)
-      : tabla ? tabla.map(t => ({ ...t, gda: t.gda * k })) : metasRiego(libre.etapas, riego.n);
+      : tabla ? tabla.map(t => ({ ...t, gda: aEtapasDeLaPagina(t.gda, libre.etapas, k) }))
+      : metasRiego(libre.etapas, riego.n);
     if (!metas) return null;
     const gdaR6 = libre.etapas[libre.etapas.length - 1].gda;
     const reales = riego.aplicados.filter(a => a.fecha >= dias[0].fecha && a.fecha <= dias[dias.length - 1].fecha);
@@ -1225,6 +1229,28 @@
     r.comparacion = libre.sed;
     r.primeroSuelo = (libre.eventos.find(e => !e.hecho) || {}).fecha || null;
     return r;
+  }
+
+  // Lleva un valor de °D de la tabla del INIFAP (escala de 1451) a la misma etapa en las
+  // etapas de la página, que acomodan la espiga y el grano con lo que se ve en campo: se
+  // ubica entre qué dos etapas del Cuadro 3 cae y se pone en la misma proporción entre esas
+  // dos etapas de la página. Así el riego de floración cae en floración en la línea de etapas.
+  function aEtapasDeLaPagina(gda, etapas, k) {
+    const tabla = CULTIVOS.maiz.inifap.etapas;   // Cuadro 3 tal cual
+    const en = clave => {
+      const e = etapas.find(x => x.clave === clave);
+      if (e) return e.gda;
+      const m = clave.match(/^V(\d+)$/);
+      return m ? gdaHoja(etapas, +m[1]) : null;
+    };
+    for (let i = 0; i + 1 < tabla.length; i++) {
+      const a = tabla[i], b = tabla[i + 1];
+      if (gda > b.gda) continue;
+      const ga = en(a.clave), gb = en(b.clave);
+      if (ga == null || gb == null) break;
+      return ga + (gb - ga) * (gda - a.gda) / (b.gda - a.gda);
+    }
+    return gda * k;   // si no se pudo ubicar, en proporción a la madurez
   }
 
   // Agua que se evapora de la capa de arriba entre el riego de presiembra y la siembra
@@ -2518,7 +2544,7 @@
       const etapaTxt = e.meta && e.meta.regla
         ? `<div class="etapa">${e.diasSiembra} días de sembrado (en la práctica: ${e.meta.regla})${e.etapa ? ` · ${e.etapa.clave} · ${e.etapa.nombre}` : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : e.meta
-        ? `<div class="etapa">${e.meta.clave} · ${e.meta.nombre} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
+        ? `<div class="etapa">${e.meta.clave} · ${e.meta.nombre} · ${e.diasSiembra} días${e.etapa && !e.meta.clave.split("–").includes(e.etapa.clave) ? ` · en la línea, tramo ${e.etapa.clave}` : ""}${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : e.etapa
         ? `<div class="etapa">${e.etapa.clave}${(e.etapa.despues || e.etapa.nombre) !== e.etapa.clave ? " · " + (e.etapa.despues || e.etapa.nombre) : ""} · ${e.diasSiembra} días${e.critico ? '<span class="critico">crítico</span>' : ""}</div>`
         : `<div class="etapa">${e.diasSiembra} días de sembrado</div>`;
